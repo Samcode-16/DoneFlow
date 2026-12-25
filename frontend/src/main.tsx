@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
+import Mic from "./Mic";
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -77,6 +78,7 @@ function App() {
         <form onSubmit={send} className="flex gap-2">
           <input aria-label="Task" value={text} onChange={e => setText(e.target.value)} maxLength={2000}
             placeholder="What needs doing?" className={`flex-1 ${box}`} />
+          <Mic token={token} onText={setText} onError={say} />
           <button disabled={busy} className={button}>{busy ? "Sending" : "Send"}</button>
         </form>
         <h2 className="font-semibold">Your tasks</h2>

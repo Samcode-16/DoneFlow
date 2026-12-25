@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from app.agents import agent
-from app.api import activity, email, tasks_read, tasks_write
+from app.api import activity, email, tasks_read, tasks_write, voice
 from app.api.auth import current_user
 from app.database import supabase
 from app.integrations import sarvam, tts
@@ -29,6 +29,7 @@ app.include_router(tasks_read.router)
 app.include_router(tasks_write.router)
 app.include_router(email.router)
 app.include_router(activity.router)
+app.include_router(voice.router)
 
 
 class ChatIn(BaseModel):
