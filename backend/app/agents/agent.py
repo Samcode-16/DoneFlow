@@ -1,0 +1,63 @@
+import datetime as dt
+import json
+from typing import Literal
+from pydantic import BaseModel, Field, ValidationError
+from app.integrations import sarvam
+
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+
+class TaskDraft(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    due_date: dt.date | None = None
+    priority: Literal["low", "medium", "high"] = "medium"
+
+TOOLS = [{"type": "function", "function": {
+    "name": "create_task",
+    "description": "Propose one task. Call once for each separate task.",
+    "parameters": {"type": "object", "required": ["title"], "properties": {
+        "title": {"type": "string"},
+        "due_date": {"type": "string", "description": "YYYY-MM-DD; omit if not stated"},
+        "priority": {"type": "string", "enum": ["low", "medium", "high"]}}}}}]
+
+def system_prompt() -> str:
+    today = dt.datetime.now(IST)
+    return (f"You are DoneFlow. Today is {today:%A, %Y-%m-%d} (IST). "
+            "For each task the user wants to do, call create_task. "
+            "Ask a short question if a date is unclear. Reply in the user's language. "
+            "Nothing is saved or sent yet, so never say it was.")
+
+def parse_tasks(tool_calls: list) -> tuple[list[TaskDraft], int]:
+    tasks, rejected = [], 0
+    for call in tool_calls:
+        try:
+            if call["function"]["name"] != "create_task":
+                raise ValueError("unknown tool")
+            tasks.append(TaskDraft(**json.loads(call["function"]["arguments"])))
+        except (KeyError, TypeError, ValueError, ValidationError):
+            rejected += 1
+    return tasks, rejected
+
+async def run(text: str) -> dict:
+    if not sarvam.is_live():
+        tomorrow = dt.datetime.now(IST).date() + dt.timedelta(days=1)
+        args = json.dumps({"title": "Sample task", "due_date": str(tomorrow)})
+        message = {"content": None, "tool_calls": [
+            {"function": {"name": "create_task", "arguments": args}}]}
+    else:
+        message = await sarvam.chat(
+            [{"role": "system", "content": system_prompt()},
+             {"role": "user", "content": text}], TOOLS)
+    tasks, rejected = parse_tasks(message.get("tool_calls") or [])
+    lines = []
+    if tasks:
+        lines.append("Proposed tasks (not saved yet):")
+        lines += [f"- {t.title} (due: {t.due_date or 'not set'}, {t.priority})" for t in tasks]
+    elif message.get("content"):
+        lines.append(message["content"])
+    if rejected:
+        lines.append(f"{rejected} item(s) could not be read. Please rephrase.")
+    if not lines:
+        raise sarvam.SarvamError("The AI returned nothing usable")
+    mock = not sarvam.is_live()
+    reply = ("[MOCK] " if mock else "") + "\n".join(lines)
+    return {"reply": reply, "tasks": [t.model_dump(mode="json") for t in tasks], "mock": mock}
