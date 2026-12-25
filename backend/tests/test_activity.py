@@ -1,0 +1,60 @@
+import pytest
+from fastapi.testclient import TestClient
+from app.api import activity
+from app.api.auth import User, current_user
+from app.integrations import tts
+from app.main import app
+
+
+@pytest.fixture
+def client():
+    app.dependency_overrides[current_user] = lambda: User("user-1", "tok-1")
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+def test_activity_lists_recent_runs(client, monkeypatch):
+    async def fake_query(method, table, token, *, params=None, json=None):
+        assert method == "GET" and table == "action_runs" and token == "tok-1"
+        assert params == {"order": "created_at.desc", "limit": "50"}
+        return [{"id": "run-1", "tool": "send_email", "status": "completed"}]
+
+    monkeypatch.setattr(activity.supabase, "query", fake_query)
+    r = client.get("/api/activity")
+    assert r.status_code == 200 and r.json()[0]["id"] == "run-1"
+
+
+def test_speech_returns_503_when_disabled(client, monkeypatch):
+    monkeypatch.setenv("SARVAM_TTS_ENABLED", "false")
+    r = client.post("/api/speech", json={"text": "Hello", "language": "en-IN"})
+    assert r.status_code == 503
+    assert "disabled" in r.json()["detail"].lower()
+
+
+def test_speech_returns_503_when_enabled_but_unconfigured(client, monkeypatch):
+    monkeypatch.setenv("SARVAM_TTS_ENABLED", "true")
+    monkeypatch.delenv("SARVAM_TTS_URL", raising=False)
+    monkeypatch.delenv("SARVAM_TTS_MODEL", raising=False)
+    monkeypatch.delenv("SARVAM_TTS_SPEAKER", raising=False)
+    monkeypatch.delenv("SARVAM_API_KEY", raising=False)
+    r = client.post("/api/speech", json={"text": "Hello", "language": "en-IN"})
+    assert r.status_code == 503
+    assert "not configured" in r.json()["detail"].lower()
+
+
+def test_speech_returns_audio_and_validates_language(client, monkeypatch):
+    async def fake_speak(text, language):
+        assert text == "Done" and language == "hi-IN"
+        return "base64audio=="
+
+    monkeypatch.setattr(tts, "speak", fake_speak)
+    r = client.post("/api/speech", json={"text": "Done", "language": "hi-IN"})
+    assert r.status_code == 200 and r.json() == {"audio": "base64audio=="}
+    assert client.post("/api/speech", json={"text": "Done", "language": "invalid"}).status_code == 422
+
+
+def test_health_reports_tts_flag(monkeypatch):
+    monkeypatch.setenv("SARVAM_ENABLED", "false")
+    monkeypatch.setenv("SARVAM_TTS_ENABLED", "false")
+    data = TestClient(app).get("/api/health").json()
+    assert data["ok"] is True and data["live"] is False and data["tts_enabled"] is False

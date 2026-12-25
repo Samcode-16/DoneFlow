@@ -1,0 +1,194 @@
+import asyncio
+import base64
+import httpx
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from app.api import email
+from app.api.auth import User, current_user
+from app.integrations import gmail, translate
+from app.main import app
+
+DRAFT_ID = "00000000-0000-0000-0000-000000000000"
+
+
+@pytest.fixture
+def client():
+    app.dependency_overrides[current_user] = lambda: User("u", "t")
+    app.dependency_overrides[email.google_token] = lambda: "google-tok"
+    yield TestClient(app)
+    app.dependency_overrides.clear()
+
+
+def test_handled_draft_is_never_sent_again(monkeypatch):
+    async def no_rows(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr(email.supabase, "query", no_rows)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(email.send(DRAFT_ID, User("u", "t"), "google"))
+    assert error.value.status_code == 409
+
+
+def test_create_draft_saves_exact_text(client, monkeypatch):
+    monkeypatch.setenv("SARVAM_ENABLED", "false")
+    recorded = []
+
+    async def fake_create(google_tok, recipient, subject, body):
+        assert google_tok == "google-tok"
+        return "gmail-123"
+
+    async def fake_query(method, table, token, *, params=None, json=None):
+        recorded.append((method, table, json))
+        return [{"id": DRAFT_ID, "status": "draft", **json}]
+
+    monkeypatch.setattr(email.gmail, "create_draft", fake_create)
+    monkeypatch.setattr(email.supabase, "query", fake_query)
+
+    r = client.post(
+        "/api/email/drafts",
+        json={
+            "recipient": "teammate@example.com",
+            "subject": "Status update",
+            "body": "Hello team",
+            "translate_to_english": True,
+        },
+    )
+    assert r.status_code == 200
+    assert r.json()["gmail_id"] == "gmail-123"
+    assert recorded == [
+        (
+            "POST",
+            "email_drafts",
+            {"gmail_id": "gmail-123", "recipient": "teammate@example.com", "subject": "Status update", "body": "Hello team"},
+        )
+    ]
+
+
+def test_create_draft_rejects_header_injection_and_blank_body(client):
+    bad_subject = {"recipient": "a@example.com", "subject": "Hi\r\nBcc: evil@example.com", "body": "Ok"}
+    bad_recipient = {"recipient": "a@example.com, b@example.com", "subject": "Hi", "body": "Ok"}
+    blank_body = {"recipient": "a@example.com", "subject": "Hi", "body": "   "}
+    assert client.post("/api/email/drafts", json=bad_subject).status_code == 422
+    assert client.post("/api/email/drafts", json=bad_recipient).status_code == 422
+    assert client.post("/api/email/drafts", json=blank_body).status_code == 422
+
+
+def test_list_and_get_drafts(client, monkeypatch):
+    async def fake_query(method, table, token, *, params=None, json=None):
+        assert method == "GET" and table == "email_drafts"
+        if params and "id" in params:
+            return [] if params["id"].endswith("999999999999") else [{"id": DRAFT_ID, "status": "draft"}]
+        return [{"id": DRAFT_ID, "status": "draft"}]
+
+    monkeypatch.setattr(email.supabase, "query", fake_query)
+    assert client.get("/api/email/drafts").status_code == 200
+    assert client.get(f"/api/email/drafts/{DRAFT_ID}").status_code == 200
+    assert client.get("/api/email/drafts/00000000-0000-0000-0000-999999999999").status_code == 404
+
+
+def test_approve_and_send_records_approval_and_marks_sent(client, monkeypatch):
+    log = []
+
+    async def fake_query(method, table, token, *, params=None, json=None):
+        log.append((method, table, params, json))
+        if method == "PATCH" and table == "email_drafts" and json == {"status": "sending"}:
+            return [
+                {
+                    "id": DRAFT_ID,
+                    "gmail_id": "gmail-123",
+                    "recipient": "a@example.com",
+                    "subject": "Hi",
+                    "body": "Approved text",
+                }
+            ]
+        if method == "POST" and table == "action_runs":
+            return [{"id": "run-1"}]
+        return [{"id": "ok"}]
+
+    sent_payload = {}
+
+    async def fake_send(tok, draft_id, recipient, subject, body):
+        sent_payload.update(tok=tok, draft_id=draft_id, recipient=recipient, subject=subject, body=body)
+
+    monkeypatch.setattr(email.supabase, "query", fake_query)
+    monkeypatch.setattr(email.gmail, "send_draft", fake_send)
+
+    r = client.post(f"/api/email/drafts/{DRAFT_ID}/approve-and-send")
+    assert r.status_code == 200
+    assert r.json() == {"status": "sent", "message": "Email sent"}
+    assert sent_payload["body"] == "Approved text"
+    assert ("POST", "approvals", None, {"action_id": "run-1", "decision": "approved"}) in log
+    assert ("PATCH", "email_drafts", {"id": f"eq.{DRAFT_ID}"}, {"status": "sent"}) in log
+    assert ("PATCH", "action_runs", {"id": "eq.run-1"}, {"status": "completed", "result": "Email sent"}) in log
+
+
+@pytest.mark.parametrize(
+    ("error", "expected_status"),
+    [
+        (
+            httpx.HTTPStatusError(
+                "bad request",
+                request=httpx.Request("POST", "https://gmail.googleapis.com"),
+                response=httpx.Response(400),
+            ),
+            "failed",
+        ),
+        (
+            httpx.HTTPStatusError(
+                "server error",
+                request=httpx.Request("POST", "https://gmail.googleapis.com"),
+                response=httpx.Response(503),
+            ),
+            "uncertain",
+        ),
+        (httpx.ReadTimeout("timeout"), "uncertain"),
+    ],
+)
+def test_approve_and_send_handles_gmail_failures_safely(client, monkeypatch, error, expected_status):
+    updates = []
+
+    async def fake_query(method, table, token, *, params=None, json=None):
+        updates.append((method, table, json))
+        if method == "PATCH" and table == "email_drafts" and json == {"status": "sending"}:
+            return [
+                {"id": DRAFT_ID, "gmail_id": "g1", "recipient": "a@example.com", "subject": "Hi", "body": "Body"}
+            ]
+        if method == "POST" and table == "action_runs":
+            return [{"id": "run-1"}]
+        return [{"id": "ok"}]
+
+    async def fail_send(*args):
+        raise error
+
+    monkeypatch.setattr(email.supabase, "query", fake_query)
+    monkeypatch.setattr(email.gmail, "send_draft", fail_send)
+
+    r = client.post(f"/api/email/drafts/{DRAFT_ID}/approve-and-send")
+    assert r.status_code == 200
+    assert r.json()["status"] == expected_status
+    assert ("PATCH", "email_drafts", {"status": expected_status}) in updates
+    assert any(t == "action_runs" and j.get("status") == "failed" for m, t, j in updates if m == "PATCH")
+
+
+def test_gmail_encode_sets_headers_and_body():
+    encoded = gmail.encode("to@example.com", "Subject", "Body text")
+    raw = base64.urlsafe_b64decode(encoded["raw"]).decode()
+    assert "To: to@example.com" in raw
+    assert "Subject: Subject" in raw
+    assert "Body text" in raw
+
+
+def test_translate_mock_uses_sarvam_enabled(monkeypatch):
+    monkeypatch.setenv("SARVAM_ENABLED", "false")
+    assert asyncio.run(translate.to_english("Namaste")) == "Namaste"
+
+
+def test_missing_google_auth_returns_503():
+    app.dependency_overrides[current_user] = lambda: User("u", "t")
+    try:
+        r = TestClient(app).post(f"/api/email/drafts/{DRAFT_ID}/approve-and-send")
+        assert r.status_code == 503
+        assert "google authentication" in r.json()["detail"].lower()
+    finally:
+        app.dependency_overrides.clear()
