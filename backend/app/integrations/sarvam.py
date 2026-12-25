@@ -26,7 +26,8 @@ async def chat(messages: list, tools: list) -> dict:
                 headers={"api-subscription-key": os.environ["SARVAM_API_KEY"]},
                 json={"model": os.getenv("SARVAM_REASONING_MODEL", "sarvam-105b"),
                       "messages": messages, "tools": tools,
-                      "tool_choice": "auto", "max_tokens": 2048})
+                      "tool_choice": "auto", "max_tokens": 2048,
+                      "reasoning_effort": None})
             r.raise_for_status()
         data = r.json()
         message = data["choices"][0]["message"]
