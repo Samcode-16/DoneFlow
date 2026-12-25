@@ -74,3 +74,9 @@ do $$ declare t text; begin
   end loop;
 end $$;
 alter table integrations enable row level security; -- no policy: backend service key only
+
+-- Automatic API grants are off, so grant explicitly. Row security still limits rows.
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on tasks, conversations, messages, action_runs,
+  approvals, email_drafts, calendar_events, preferences to authenticated;
+grant select, insert, update, delete on integrations to service_role;

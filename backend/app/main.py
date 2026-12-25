@@ -1,11 +1,12 @@
 import os
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from app.agents import agent
-from app.api import activity, email, tasks_write
+from app.api import activity, email, tasks_read, tasks_write
+from app.api.auth import current_user
 from app.database import supabase
 from app.integrations import sarvam, tts
 
@@ -24,6 +25,7 @@ async def supabase_error_handler(_request: Request, error: supabase.SupabaseErro
     return JSONResponse(status_code=error.status, content={"detail": str(error)})
 
 
+app.include_router(tasks_read.router)
 app.include_router(tasks_write.router)
 app.include_router(email.router)
 app.include_router(activity.router)
@@ -39,8 +41,14 @@ def health():
 
 
 @app.post("/api/chat")
-async def chat(body: ChatIn):
+async def chat(body: ChatIn, authorization: str = Header(default="")):
+    # Check the login before spending any credits.
+    user = await current_user(authorization) if authorization else None
     try:
-        return await agent.run(body.message)
+        result = await agent.run(body.message)
     except sarvam.SarvamError as e:
         raise HTTPException(e.status, str(e))
+    if user and result["tasks"]:
+        await tasks_read.save(user, result["tasks"])
+        result["reply"] = result["reply"].replace("Proposed tasks (not saved yet):", "Saved tasks:")
+    return result

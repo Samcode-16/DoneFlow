@@ -40,7 +40,7 @@ def parse_tasks(tool_calls: list) -> tuple[list[TaskDraft], int]:
 async def run(text: str) -> dict:
     if not sarvam.is_live():
         tomorrow = dt.datetime.now(IST).date() + dt.timedelta(days=1)
-        args = json.dumps({"title": "Sample task", "due_date": str(tomorrow)})
+        args = json.dumps({"title": "[MOCK] Sample task", "due_date": str(tomorrow)})
         message = {"content": None, "tool_calls": [
             {"function": {"name": "create_task", "arguments": args}}]}
     else:
