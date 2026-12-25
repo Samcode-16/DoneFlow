@@ -1,35 +1,89 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 
+const URL_ = import.meta.env.VITE_SUPABASE_URL;
+const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+type Task = { id: string; title: string; due_date: string | null; status: string };
+const box = "rounded border p-2";
+const button = "rounded bg-indigo-700 px-4 py-2 text-white disabled:opacity-50";
+
 function App() {
+  const [token, setToken] = useState(sessionStorage.getItem("token") ?? "");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [text, setText] = useState("");
   const [log, setLog] = useState<string[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
   const [busy, setBusy] = useState(false);
+  const say = (m: string) => setLog(l => [...l, m]);
+  const auth = { Authorization: `Bearer ${token}` };
+
+  function signOut() {
+    sessionStorage.removeItem("token");
+    setToken(""); setTasks([]); setLog([]);
+  }
+  async function loadTasks() {
+    try {
+      const r = await fetch("/api/tasks", { headers: auth });
+      if (r.status === 401) return signOut();
+      if (r.ok) setTasks(await r.json());
+      else say(`Failed to load tasks: ${(await r.json()).detail}`);
+    } catch { say("Failed: cannot reach the backend."); }
+  }
+  useEffect(() => { if (token) loadTasks(); }, [token]);
+
+  async function signIn(e: FormEvent) {
+    e.preventDefault();
+    try {
+      const r = await fetch(`${URL_}/auth/v1/token?grant_type=password`, { method: "POST",
+        headers: { apikey: KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }) });
+      const d = await r.json();
+      if (!r.ok) return say("Sign-in failed. Check the email and password.");
+      sessionStorage.setItem("token", d.access_token);
+      setLog([]); setPassword(""); setToken(d.access_token);
+    } catch { say("Sign-in failed. Check frontend/.env.local."); }
+  }
   async function send(e: FormEvent) {
     e.preventDefault();
     const message = text.trim();
     if (!message || busy) return;
-    setBusy(true); setText("");
-    setLog(l => [...l, `You: ${message}`]);
+    setBusy(true); setText(""); say(`You: ${message}`);
     try {
       const r = await fetch("/api/chat", { method: "POST",
-        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }) });
+        headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ message }) });
+      if (r.status === 401) return signOut();
       const d = await r.json();
-      setLog(l => [...l, r.ok ? `DoneFlow: ${d.reply}` : `Failed: ${d.detail}`]);
-    } catch { setLog(l => [...l, "Failed: cannot reach the backend."]); }
-    setBusy(false);
+      say(r.ok ? `DoneFlow: ${d.reply}` : `Failed: ${d.detail}`);
+      await loadTasks();
+    } catch { say("Failed: cannot reach the backend."); }
+    finally { setBusy(false); }
   }
+
   return (
-    <main className="mx-auto max-w-2xl p-6 dark:text-slate-100">
+    <main className="mx-auto max-w-2xl space-y-4 p-6 dark:text-slate-100">
       <h1 className="text-2xl font-semibold">DoneFlow</h1>
-      <div className="my-4 space-y-3">{log.map((m, i) => <p key={i} className="whitespace-pre-wrap">{m}</p>)}</div>
-      <form onSubmit={send} className="flex gap-2">
-        <input aria-label="Task" value={text} onChange={e => setText(e.target.value)} maxLength={2000}
-          placeholder="What needs doing?" className="flex-1 rounded border p-2" />
-        <button disabled={busy} className="rounded bg-indigo-700 px-4 text-white disabled:opacity-50">
-          {busy ? "Sending" : "Send"}</button>
-      </form>
+      {log.map((m, i) => <p key={i} className="whitespace-pre-wrap">{m}</p>)}
+      {!token ? (
+        <form onSubmit={signIn} className="flex flex-col gap-2">
+          <input aria-label="Email" type="email" required placeholder="Email" className={box}
+            value={email} onChange={e => setEmail(e.target.value)} />
+          <input aria-label="Password" type="password" required placeholder="Password" className={box}
+            value={password} onChange={e => setPassword(e.target.value)} />
+          <button className={button}>Sign in</button>
+        </form>
+      ) : (<>
+        <form onSubmit={send} className="flex gap-2">
+          <input aria-label="Task" value={text} onChange={e => setText(e.target.value)} maxLength={2000}
+            placeholder="What needs doing?" className={`flex-1 ${box}`} />
+          <button disabled={busy} className={button}>{busy ? "Sending" : "Send"}</button>
+        </form>
+        <h2 className="font-semibold">Your tasks</h2>
+        <ul className="space-y-1">{tasks.map(t =>
+          <li key={t.id}>{t.title} · {t.due_date ?? "no date"} · {t.status}</li>)}</ul>
+        <button onClick={signOut} className="underline">Sign out</button>
+      </>)}
     </main>
   );
 }
