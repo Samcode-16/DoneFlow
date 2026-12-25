@@ -1,0 +1,5 @@
+- [ ] Commits: D1 D2 D3 D4 D5
+- [ ] Sarvam in code: STT / reasoning / TTS
+- [ ] Social post 1 / post 2
+- [ ] Feedback form (registered email)
+- [ ] Deployed, README, demo video, public repo
