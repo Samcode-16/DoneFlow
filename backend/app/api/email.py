@@ -107,3 +107,25 @@ async def send(draft_id: UUID, user: User = Depends(current_user), google: str =
     await supabase.query("PATCH", "email_drafts", user.token, params={"id": f"eq.{draft_id}"}, json={"status": status})
     await approvals.finish_action(user.token, run["id"], completed=(status == "sent"), result=result)
     return {"status": status, "message": result}
+
+
+@router.post("/drafts/{draft_id}/reject")
+async def reject(draft_id: UUID, user: User = Depends(current_user)):
+    # Claim the draft in one update, so it cannot be rejected and sent concurrently.
+    rows = await supabase.query(
+        "PATCH",
+        "email_drafts",
+        user.token,
+        params={"id": f"eq.{draft_id}", "status": "eq.draft"},
+        json={"status": "rejected"},
+    )
+    if not rows:
+        raise HTTPException(409, "Draft not found or already handled")
+    d = rows[0]
+    await approvals.record_rejected_action(
+        user.token,
+        "send_email",
+        {"to": d["recipient"], "subject": d["subject"]},
+        reason="Rejected by user",
+    )
+    return {"status": "rejected", "message": "Draft rejected. Email was not sent"}
