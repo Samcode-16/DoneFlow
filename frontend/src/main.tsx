@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import Mic from "./Mic";
+import Calendar from "./Calendar";
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -81,6 +82,7 @@ function App() {
           <Mic token={token} onText={setText} onError={say} />
           <button disabled={busy} className={button}>{busy ? "Sending" : "Send"}</button>
         </form>
+        <Calendar token={token} version={log.length} />
         <h2 className="font-semibold">Your tasks</h2>
         <ul className="space-y-1">{tasks.map(t =>
           <li key={t.id}>{t.title} · {t.due_date ?? "no date"} · {t.status}</li>)}</ul>

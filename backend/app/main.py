@@ -5,10 +5,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from app.agents import agent
-from app.api import activity, email, tasks_read, tasks_write, voice
+from app.api import activity, email, tasks_read, tasks_write, voice, calendar
 from app.api.auth import current_user
 from app.database import supabase
-from app.integrations import sarvam, tts
+from app.integrations import google_auth, sarvam, tts
 
 load_dotenv()
 app = FastAPI(title="DoneFlow")
@@ -30,6 +30,8 @@ app.include_router(tasks_write.router)
 app.include_router(email.router)
 app.include_router(activity.router)
 app.include_router(voice.router)
+app.include_router(calendar.router)
+app.include_router(google_auth.router)
 
 
 class ChatIn(BaseModel):
@@ -52,4 +54,7 @@ async def chat(body: ChatIn, authorization: str = Header(default="")):
     if user and result["tasks"]:
         await tasks_read.save(user, result["tasks"])
         result["reply"] = result["reply"].replace("Proposed tasks (not saved yet):", "Saved tasks:")
+    for event in result["events"]:
+        if user:
+            await calendar.propose(user, event)
     return result

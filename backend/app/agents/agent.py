@@ -2,6 +2,7 @@ import datetime as dt
 import json
 from typing import Literal
 from pydantic import BaseModel, Field, ValidationError
+from app.api.calendar import Event
 from app.integrations import sarvam
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -19,10 +20,21 @@ TOOLS = [{"type": "function", "function": {
         "due_date": {"type": "string", "description": "YYYY-MM-DD; omit if not stated"},
         "priority": {"type": "string", "enum": ["low", "medium", "high"]}}}}}]
 
+TOOLS.append({"type": "function", "function": {
+    "name": "schedule_calendar_event",
+    "description": "Propose a meeting. Only call when the date AND time are known.",
+    "parameters": {"type": "object", "required": ["title", "start"], "properties": {
+        "title": {"type": "string"},
+        "start": {"type": "string", "description": "YYYY-MM-DDTHH:MM, IST"},
+        "minutes": {"type": "integer"}}}}})
+
 def system_prompt() -> str:
     today = dt.datetime.now(IST)
     return (f"You are DoneFlow. Today is {today:%A, %Y-%m-%d} (IST). "
             "For each task the user wants to do, call create_task. "
+            "For a meeting with a date and time, call schedule_calendar_event instead. "
+            "All times are IST. Work out words like tomorrow yourself. "
+            "If no length is given, use 30 minutes. Do not ask about these. "
             "Ask a short question if a date is unclear. Reply in the user's language. "
             "Nothing is saved or sent yet, so never say it was.")
 
@@ -47,12 +59,22 @@ async def run(text: str) -> dict:
         message = await sarvam.chat(
             [{"role": "system", "content": system_prompt()},
              {"role": "user", "content": text}], TOOLS)
-    tasks, rejected = parse_tasks(message.get("tool_calls") or [])
-    lines = []
+    events, others, bad = [], [], 0
+    for call in message.get("tool_calls") or []:
+        if call.get("function", {}).get("name") != "schedule_calendar_event":
+            others.append(call)
+            continue
+        try:
+            events.append(Event(**json.loads(call["function"]["arguments"])).model_dump(mode="json"))
+        except (KeyError, TypeError, ValueError):
+            bad += 1
+    tasks, rejected = parse_tasks(others)
+    rejected += bad
+    lines = [f"Meeting to approve: {e['title']} at {e['start']}" for e in events]
     if tasks:
         lines.append("Proposed tasks (not saved yet):")
         lines += [f"- {t.title} (due: {t.due_date or 'not set'}, {t.priority})" for t in tasks]
-    elif message.get("content"):
+    elif message.get("content") and not events:
         lines.append(message["content"])
     if rejected:
         lines.append(f"{rejected} item(s) could not be read. Please rephrase.")
@@ -60,4 +82,4 @@ async def run(text: str) -> dict:
         raise sarvam.SarvamError("The AI returned nothing usable")
     mock = not sarvam.is_live()
     reply = ("[MOCK] " if mock else "") + "\n".join(lines)
-    return {"reply": reply, "tasks": [t.model_dump(mode="json") for t in tasks], "mock": mock}
+    return {"reply": reply, "tasks": [t.model_dump(mode="json") for t in tasks], "mock": mock, "events": events}

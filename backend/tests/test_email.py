@@ -189,6 +189,6 @@ def test_missing_google_auth_returns_503():
     try:
         r = TestClient(app).post(f"/api/email/drafts/{DRAFT_ID}/approve-and-send")
         assert r.status_code == 503
-        assert "google authentication" in r.json()["detail"].lower()
+        assert "not configured" in r.json()["detail"]
     finally:
         app.dependency_overrides.clear()
