@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import Mic from "./Mic";
 import Calendar from "./Calendar";
+import Listen from "./Listen";
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL;
 const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
@@ -82,7 +83,8 @@ function App() {
   return (
     <main className="mx-auto max-w-2xl space-y-4 p-6 dark:text-slate-100">
       <h1 className="text-2xl font-semibold">DoneFlow</h1>
-      {log.map((m, i) => <p key={i} className="whitespace-pre-wrap">{m}</p>)}
+      {log.map((m, i) => <p key={i} className="whitespace-pre-wrap">{m}
+        {token && m.startsWith("DoneFlow: ") && <Listen token={token} text={m.slice(10)} />}</p>)}
       {!token ? (
         <form onSubmit={signIn} className="flex flex-col gap-2">
           <input aria-label="Email" type="email" required placeholder="Email" className={box}
