@@ -1,13 +1,14 @@
 from typing import Literal
 import os
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from app.agents import agent
 from app.api import activity, email, tasks_read, tasks_write, voice, calendar
-from app.api.auth import current_user
+from app.agents import actions
+from app.api.auth import User, current_user
 from app.database import supabase
 from app.integrations import google_auth, sarvam, tts
 
@@ -51,21 +52,19 @@ def health():
 
 
 @app.post("/api/chat")
-async def chat(body: ChatIn, authorization: str = Header(default="")):
-    # Check the login before spending any credits.
-    user = await current_user(authorization) if authorization else None
+async def chat(body: ChatIn, user: User = Depends(current_user)):
+    # Login is required, so strangers cannot spend credits.
     try:
-        pending = []
-        if user:
-            rows = await tasks_read.list_tasks(user)
-            pending = [t for t in rows if t.get("status") != "completed"]
+        rows = await tasks_read.list_tasks(user)
+        pending = [t for t in rows if t.get("status") != "completed"]
         result = await agent.run(body.message, [t.model_dump() for t in body.history], pending)
     except sarvam.SarvamError as e:
         raise HTTPException(e.status, str(e))
-    if user and result["tasks"]:
+    if result["tasks"]:
         await tasks_read.save(user, result["tasks"])
         result["reply"] = result["reply"].replace("Proposed tasks (not saved yet):", "Saved tasks:")
     for event in result["events"]:
-        if user:
-            await calendar.propose(user, event)
+        await calendar.propose(user, event)
+    lines, result["deletes"] = await actions.execute(user, result.pop("actions"), pending)
+    result["reply"] = "\n".join(filter(None, [result["reply"], *lines]))
     return result
