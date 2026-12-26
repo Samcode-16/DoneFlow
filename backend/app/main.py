@@ -1,3 +1,4 @@
+from typing import Literal
 import os
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -34,8 +35,14 @@ app.include_router(calendar.router)
 app.include_router(google_auth.router)
 
 
+class Turn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=2000)
+
+
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
+    history: list[Turn] = Field(default_factory=list, max_length=6)
 
 
 @app.get("/api/health")
@@ -48,7 +55,11 @@ async def chat(body: ChatIn, authorization: str = Header(default="")):
     # Check the login before spending any credits.
     user = await current_user(authorization) if authorization else None
     try:
-        result = await agent.run(body.message)
+        pending = []
+        if user:
+            rows = await tasks_read.list_tasks(user)
+            pending = [t for t in rows if t.get("status") != "completed"]
+        result = await agent.run(body.message, [t.model_dump() for t in body.history], pending)
     except sarvam.SarvamError as e:
         raise HTTPException(e.status, str(e))
     if user and result["tasks"]:
