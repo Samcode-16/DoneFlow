@@ -21,6 +21,12 @@ async def propose(user: User, event: dict):
     await supabase.query("POST", "action_runs", user.token,
                          json={"tool": TOOL, "input": event, "status": "awaiting_approval"})
 
+@router.get("/upcoming")
+async def upcoming(user: User = Depends(current_user)):
+    """Events created through DoneFlow that have not started yet."""
+    return await supabase.query("GET", "calendar_events", user.token, params={
+        "starts_at": f"gte.{datetime.now(IST).isoformat()}", "order": "starts_at.asc", "limit": "20"})
+
 @router.get("/pending")
 async def pending(user: User = Depends(current_user)):
     return await supabase.query("GET", "action_runs", user.token, params={
