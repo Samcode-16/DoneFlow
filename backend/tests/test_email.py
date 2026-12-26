@@ -242,3 +242,84 @@ def test_reject_handled_draft_returns_409(client, monkeypatch):
     r = client.post(f"/api/email/drafts/{DRAFT_ID}/reject")
     assert r.status_code == 409
     assert r.json()["detail"] == "Draft not found or already handled"
+
+
+def test_rejected_draft_cannot_be_sent(client, monkeypatch):
+    state = {"status": "draft"}
+    sent = []
+
+    async def fake_query(method, table, token, *, params=None, json=None):
+        if method == "PATCH" and table == "email_drafts":
+            if params and params.get("status") == "eq.draft" and state["status"] != "draft":
+                return []
+            state["status"] = json["status"]
+            return [{"id": DRAFT_ID, "recipient": "a@example.com", "subject": "Hi", "body": "Text", "gmail_id": "g1"}]
+        if method == "POST" and table == "action_runs":
+            return [{"id": "run-1"}]
+        return [{"id": "ok"}]
+
+    async def fake_send(*args):
+        sent.append(args)
+
+    monkeypatch.setattr(email.supabase, "query", fake_query)
+    monkeypatch.setattr(email.gmail, "send_draft", fake_send)
+
+    assert client.post(f"/api/email/drafts/{DRAFT_ID}/reject").status_code == 200
+    assert client.post(f"/api/email/drafts/{DRAFT_ID}/approve-and-send").status_code == 409
+    assert sent == []
+
+
+def test_create_translated_draft_saves_and_sends_english_to_gmail(client, monkeypatch):
+    monkeypatch.setenv("SARVAM_ENABLED", "true")
+    monkeypatch.setenv("SARVAM_API_KEY", "test-key")
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"translated_text": "Hello, please send the report tomorrow."}
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def post(self, url, headers=None, json=None):
+            captured["translate_url"] = url
+            captured["translate_json"] = json
+            return FakeResponse()
+
+    async def fake_create(google_tok, recipient, subject, body):
+        captured["gmail_body"] = body
+        return "gmail-tr-1"
+
+    async def fake_query(method, table, token, *, params=None, json=None):
+        captured["db_json"] = json
+        return [{"id": DRAFT_ID, "status": "draft", **json}]
+
+    monkeypatch.setattr(translate.httpx, "AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr(email.gmail, "create_draft", fake_create)
+    monkeypatch.setattr(email.supabase, "query", fake_query)
+
+    r = client.post(
+        "/api/email/drafts",
+        json={
+            "recipient": "teammate@example.com",
+            "subject": "Report",
+            "body": "Namaste, kal report bhej dijiye.",
+            "translate_to_english": True,
+        },
+    )
+    assert r.status_code == 200
+    assert captured["translate_url"] == "https://api.sarvam.ai/translate"
+    assert captured["translate_json"]["model"] == "mayura:v1"
+    assert captured["translate_json"]["target_language_code"] == "en-IN"
+    assert captured["gmail_body"] == "Hello, please send the report tomorrow."
+    assert captured["db_json"]["body"] == "Hello, please send the report tomorrow."

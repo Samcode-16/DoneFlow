@@ -58,3 +58,49 @@ def test_health_reports_tts_flag(monkeypatch):
     monkeypatch.setenv("SARVAM_TTS_ENABLED", "false")
     data = TestClient(app).get("/api/health").json()
     assert data["ok"] is True and data["live"] is False and data["tts_enabled"] is False
+
+
+def test_tts_speak_posts_expected_payload(monkeypatch):
+    import asyncio
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"audios": ["UklGRg=="]}
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def post(self, url, headers=None, json=None):
+            captured["url"] = url
+            captured["headers"] = headers
+            captured["json"] = json
+            return FakeResponse()
+
+    monkeypatch.setenv("SARVAM_TTS_ENABLED", "true")
+    monkeypatch.setenv("SARVAM_TTS_URL", "https://api.sarvam.ai/text-to-speech")
+    monkeypatch.setenv("SARVAM_API_KEY", "test-key")
+    monkeypatch.setenv("SARVAM_TTS_MODEL", "test-tts-model")
+    monkeypatch.setenv("SARVAM_TTS_SPEAKER", "test-speaker")
+    monkeypatch.setattr(tts.httpx, "AsyncClient", FakeAsyncClient)
+
+    audio = asyncio.run(tts.speak("Namaste", "hi-IN"))
+    assert audio == "UklGRg=="
+    assert captured["url"] == "https://api.sarvam.ai/text-to-speech"
+    assert captured["headers"] == {"api-subscription-key": "test-key"}
+    assert captured["json"] == {
+        "text": "Namaste",
+        "target_language_code": "hi-IN",
+        "model": "test-tts-model",
+        "speaker": "test-speaker",
+    }
