@@ -192,3 +192,53 @@ def test_missing_google_auth_returns_503():
         assert "not configured" in r.json()["detail"]
     finally:
         app.dependency_overrides.clear()
+
+
+def test_reject_draft_marks_rejected_and_records_rejection(monkeypatch):
+    log = []
+
+    async def fake_query(method, table, token, *, params=None, json=None):
+        log.append((method, table, params, json))
+        if method == "PATCH" and table == "email_drafts":
+            return [{"id": DRAFT_ID, "recipient": "a@example.com", "subject": "Hi"}]
+        if method == "POST" and table == "action_runs":
+            return [{"id": "run-1"}]
+        return [{"id": "ok"}]
+
+    monkeypatch.setattr(email.supabase, "query", fake_query)
+    app.dependency_overrides[current_user] = lambda: User("u", "t")
+    try:
+        r = TestClient(app).post(f"/api/email/drafts/{DRAFT_ID}/reject")
+    finally:
+        app.dependency_overrides.clear()
+
+    assert r.status_code == 200
+    assert r.json() == {"status": "rejected", "message": "Draft rejected. Email was not sent"}
+    assert (
+        "PATCH",
+        "email_drafts",
+        {"id": f"eq.{DRAFT_ID}", "status": "eq.draft"},
+        {"status": "rejected"},
+    ) in log
+    assert (
+        "POST",
+        "action_runs",
+        None,
+        {
+            "tool": "send_email",
+            "status": "rejected",
+            "input": {"to": "a@example.com", "subject": "Hi"},
+            "result": "Rejected by user",
+        },
+    ) in log
+    assert ("POST", "approvals", None, {"action_id": "run-1", "decision": "rejected"}) in log
+
+
+def test_reject_handled_draft_returns_409(client, monkeypatch):
+    async def no_rows(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr(email.supabase, "query", no_rows)
+    r = client.post(f"/api/email/drafts/{DRAFT_ID}/reject")
+    assert r.status_code == 409
+    assert r.json()["detail"] == "Draft not found or already handled"

@@ -43,7 +43,7 @@ create table if not exists email_drafts (
   recipient text not null,
   subject text not null,
   body text not null,
-  status text not null default 'draft' check (status in ('draft','sending','sent','failed','uncertain')),
+  status text not null default 'draft' check (status in ('draft','sending','sent','failed','uncertain','rejected')),
   created_at timestamptz default now()
 );
 create table if not exists calendar_events (
