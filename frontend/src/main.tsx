@@ -47,6 +47,11 @@ function App() {
       setLog([]); setPassword(""); setToken(d.access_token);
     } catch { say("Sign-in failed. Check frontend/.env.local."); }
   }
+  // The last three exchanges, so follow-up replies make sense.
+  const history = () => log.filter(m => m.startsWith("You: ") || m.startsWith("DoneFlow: ")).slice(-6)
+    .map(m => ({ role: m.startsWith("You: ") ? "user" : "assistant",
+      content: m.slice(m.indexOf(": ") + 2, 1900) }));
+
   async function send(e: FormEvent) {
     e.preventDefault();
     const message = text.trim();
@@ -54,7 +59,7 @@ function App() {
     setBusy(true); setText(""); say(`You: ${message}`);
     try {
       const r = await fetch("/api/chat", { method: "POST",
-        headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ message }) });
+        headers: { ...auth, "Content-Type": "application/json" }, body: JSON.stringify({ message, history: history() }) });
       if (r.status === 401) return signOut();
       const d = await r.json();
       say(r.ok ? `DoneFlow: ${d.reply}` : `Failed: ${d.detail}`);
