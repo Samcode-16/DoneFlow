@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends
+from app.agents.agent import TaskDraft
 from app.api.auth import User, current_user
 from app.database import supabase
 
@@ -12,3 +13,7 @@ async def save(user: User, tasks: list[dict]) -> list[dict]:
 async def list_tasks(user: User = Depends(current_user)):
     return await supabase.query("GET", "tasks", user.token,
                                 params={"order": "due_date.asc.nullslast", "limit": "100"})
+
+@router.post("", status_code=201)
+async def create_task(task: TaskDraft, user: User = Depends(current_user)):
+    return (await save(user, [task.model_dump(mode="json")]))[0]
