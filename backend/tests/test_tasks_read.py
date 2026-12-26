@@ -5,9 +5,8 @@ from app.api.auth import User
 def test_chat_saves_tasks_when_logged_in(monkeypatch):
     monkeypatch.setenv("SARVAM_ENABLED", "false")
     saved = []
-    async def fake_user(_): return User(id="u1", token="t")
+    monkeypatch.setitem(main.app.dependency_overrides, main.current_user, lambda: User("u1", "t"))
     async def fake_save(user, tasks): saved.extend(tasks)
-    monkeypatch.setattr(main, "current_user", fake_user)
     async def fake_list(user): return []
     monkeypatch.setattr(main.tasks_read, "save", fake_save)
     monkeypatch.setattr(main.tasks_read, "list_tasks", fake_list)

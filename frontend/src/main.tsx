@@ -18,6 +18,7 @@ function App() {
   const [log, setLog] = useState<string[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [busy, setBusy] = useState(false);
+  const [deletes, setDeletes] = useState<{ id: string; title: string }[]>([]);
   const say = (m: string) => setLog(l => [...l, m]);
   const auth = { Authorization: `Bearer ${token}` };
 
@@ -52,6 +53,15 @@ function App() {
     .map(m => ({ role: m.startsWith("You: ") ? "user" : "assistant",
       content: m.slice(m.indexOf(": ") + 2, 1900) }));
 
+  async function remove(id: string, title: string) {
+    try {
+      const r = await fetch(`/api/tasks/${id}?confirm=true`, { method: "DELETE", headers: auth });
+      say(r.ok ? `DoneFlow: Deleted ${title}` : `Failed to delete ${title}`);
+      if (r.ok) setDeletes(all => all.filter(d => d.id !== id));
+      await loadTasks();
+    } catch { say("Failed: cannot reach the backend."); }
+  }
+
   async function send(e: FormEvent) {
     e.preventDefault();
     const message = text.trim();
@@ -63,6 +73,7 @@ function App() {
       if (r.status === 401) return signOut();
       const d = await r.json();
       say(r.ok ? `DoneFlow: ${d.reply}` : `Failed: ${d.detail}`);
+      setDeletes(d.deletes ?? []);
       await loadTasks();
     } catch { say("Failed: cannot reach the backend."); }
     finally { setBusy(false); }
@@ -88,6 +99,10 @@ function App() {
           <button disabled={busy} className={button}>{busy ? "Sending" : "Send"}</button>
         </form>
         <Calendar token={token} version={log.length} />
+        {deletes.map(d => <p key={d.id} className="flex gap-2">
+          <button className={button} onClick={() => remove(d.id, d.title)}>Delete “{d.title}”</button>
+          <button className="underline" onClick={() => setDeletes(all => all.filter(x => x.id !== d.id))}>Keep it</button>
+        </p>)}
         <h2 className="font-semibold">Your tasks</h2>
         <ul className="space-y-1">{tasks.map(t =>
           <li key={t.id}>{t.title} · {t.due_date ?? "no date"} · {t.status}</li>)}</ul>
