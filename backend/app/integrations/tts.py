@@ -20,7 +20,9 @@ async def speak(text: str, language: str) -> str:
     url = os.getenv("SARVAM_TTS_URL", "").strip()
     api_key = os.getenv("SARVAM_API_KEY", "").strip()
     model = os.getenv("SARVAM_TTS_MODEL", "").strip()
-    speaker = os.getenv("SARVAM_TTS_SPEAKER", "").strip()
+    # Optional per-language voice, e.g. SARVAM_TTS_SPEAKER_KN, else the default one.
+    speaker = (os.getenv(f"SARVAM_TTS_SPEAKER_{language[:2].upper()}")
+               or os.getenv("SARVAM_TTS_SPEAKER", "")).strip()
     if not all((url, api_key, model, speaker)):
         raise TTSError("Text-to-speech is not configured", status=503)
     try:

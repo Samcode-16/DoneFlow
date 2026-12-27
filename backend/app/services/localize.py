@@ -1,0 +1,24 @@
+"""Translates the app's own fixed reply labels to the language the user wrote in."""
+import re
+
+LABELS = {
+    "Proposed tasks (not saved yet):": ("प्रस्तावित कार्य (अभी सेव नहीं हुए):", "ಪ್ರಸ್ತಾವಿತ ಕೆಲಸಗಳು (ಇನ್ನೂ ಉಳಿಸಿಲ್ಲ):"),
+    "Saved tasks:": ("कार्य सेव हो गए:", "ಕೆಲಸಗಳನ್ನು ಉಳಿಸಲಾಗಿದೆ:"),
+    "Meeting to approve:": ("आपकी मंज़ूरी के लिए मीटिंग:", "ನಿಮ್ಮ ಅನುಮೋದನೆಗೆ ಸಭೆ:"),
+    "Completed:": ("पूरा हुआ:", "ಪೂರ್ಣಗೊಂಡಿದೆ:"),
+    "Updated:": ("बदल दिया गया:", "ನವೀಕರಿಸಲಾಗಿದೆ:"),
+    "Confirm below to delete:": ("हटाने के लिए नीचे पुष्टि करें:", "ಅಳಿಸಲು ಕೆಳಗೆ ಖಚಿತಪಡಿಸಿ:"),
+    "Gmail draft saved for": ("Gmail ड्राफ़्ट सेव हुआ, प्राप्तकर्ता:", "Gmail ಕರಡು ಉಳಿಸಲಾಗಿದೆ, ಸ್ವೀಕರಿಸುವವರು:"),
+    "It has not been sent.": ("इसे भेजा नहीं गया है।", "ಇದನ್ನು ಕಳುಹಿಸಿಲ್ಲ."),
+}
+
+def localize(reply: str, user_text: str) -> str:
+    if re.search(r"[\u0C80-\u0CFF]", user_text):
+        index = 1
+    elif re.search(r"[\u0900-\u097F]", user_text):
+        index = 0
+    else:
+        return reply
+    for english, translated in LABELS.items():
+        reply = reply.replace(english, translated[index])
+    return reply

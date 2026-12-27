@@ -10,6 +10,7 @@ def test_chat_saves_tasks_when_logged_in(monkeypatch):
     async def fake_list(user): return []
     monkeypatch.setattr(main.tasks_read, "save", fake_save)
     monkeypatch.setattr(main.tasks_read, "list_tasks", fake_list)
+    monkeypatch.setattr(main.calendar, "upcoming", fake_list)
     r = TestClient(main.app).post("/api/chat", json={"message": "hi"},
                                   headers={"Authorization": "Bearer t"})
     assert "Saved tasks" in r.json()["reply"] and len(saved) == 1

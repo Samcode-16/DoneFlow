@@ -16,6 +16,7 @@ class Event(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     start: datetime
     minutes: int = Field(30, ge=5, le=480)
+    event_id: str | None = Field(None, pattern=r"^[0-9a-f]{32}$")  # set when rescheduling
 
 async def propose(user: User, event: dict):
     await supabase.query("POST", "action_runs", user.token,
@@ -48,27 +49,40 @@ async def reject(run_id: UUID, user: User = Depends(current_user)):
 async def approve(run_id: UUID, event: Event, user: User = Depends(current_user)):
     google = await get_access_token(user.id)
     start = event.start if event.start.tzinfo else event.start.replace(tzinfo=IST)
+    if event.event_id and not await supabase.query("GET", "calendar_events", user.token,
+                                                   params={"google_id": f"eq.{event.event_id}"}):
+        raise HTTPException(404, "That meeting was not created through DoneFlow")
     await move(user, run_id, {"status": "running", "input": event.model_dump(mode="json")})
     try:
         await supabase.query("POST", "approvals", user.token, json={"action_id": str(run_id), "decision": "approved"})
     except supabase.SupabaseError as e:
         if e.status != 409:  # 409 means this is a retry
             raise
-    body = {"id": run_id.hex, "summary": event.title, "start": {"dateTime": start.isoformat()},
+    target = event.event_id or run_id.hex
+    body = {"id": target, "summary": event.title, "start": {"dateTime": start.isoformat()},
             "end": {"dateTime": (start + timedelta(minutes=event.minutes)).isoformat()}}
     ok, message = False, "Calendar request failed. You can retry"
     try:
         async with httpx.AsyncClient(timeout=20) as client:
-            r = await client.post(EVENTS, headers={"Authorization": f"Bearer {google}"}, json=body)
+            headers = {"Authorization": f"Bearer {google}"}
+            if event.event_id:
+                r = await client.patch(f"{EVENTS}/{target}", headers=headers, json=body)
+            else:
+                r = await client.post(EVENTS, headers=headers, json=body)
         if r.status_code == 409:  # our fixed ID already exists, so no duplicate is made
             ok, message = True, "This event was already created. Check its details in your calendar"
-        elif r.is_success and r.json().get("id") == run_id.hex:
-            ok, message = True, "Event added to Google Calendar"
+        elif r.is_success and r.json().get("id") == target:
+            ok, message = True, ("Meeting updated in Google Calendar" if event.event_id
+                                 else "Event added to Google Calendar")
     except (httpx.HTTPError, ValueError):
         pass
     await supabase.query("PATCH", "action_runs", user.token, params={"id": f"eq.{run_id}"},
                          json={"status": "completed" if ok else "failed", "result": message})
     if ok:
-        await supabase.query("POST", "calendar_events", user.token, json={
-            "google_id": run_id.hex, "title": event.title, "starts_at": start.isoformat()})
+        row = {"title": event.title, "starts_at": start.isoformat()}
+        if event.event_id:
+            await supabase.query("PATCH", "calendar_events", user.token, json=row,
+                                 params={"google_id": f"eq.{target}"})
+        else:
+            await supabase.query("POST", "calendar_events", user.token, json={"google_id": target, **row})
     return {"message": message}

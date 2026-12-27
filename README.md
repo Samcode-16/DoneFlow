@@ -1,5 +1,5 @@
 # DoneFlow
-A multilingual AI agent that gets everyday tasks done, with your approval.
+A multilingual AI agent that gets tasks done for professionals, students and everyday users, with your approval.
 
 Status: Day 1 foundation (text chat with Sarvam reasoning, plus mock mode).
 
