@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import Mic from "./Mic";
 import Calendar from "./Calendar";
+import Email from "./Email";
 import Listen from "./Listen";
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL;
@@ -101,6 +102,7 @@ function App() {
           <button disabled={busy} className={button}>{busy ? "Sending" : "Send"}</button>
         </form>
         <Calendar token={token} version={log.length} />
+        <Email token={token} version={log.length} />
         {deletes.map(d => <p key={d.id} className="flex gap-2">
           <button className={button} onClick={() => remove(d.id, d.title)}>Delete “{d.title}”</button>
           <button className="underline" onClick={() => setDeletes(all => all.filter(x => x.id !== d.id))}>Keep it</button>
