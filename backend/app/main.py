@@ -10,6 +10,7 @@ from app.api import activity, email, tasks_read, tasks_write, voice, calendar
 from app.agents import actions
 from app.api.auth import User, current_user
 from app.database import supabase
+from app.services.localize import localize
 from app.integrations import google_auth, sarvam, tts
 
 load_dotenv()
@@ -57,7 +58,9 @@ async def chat(body: ChatIn, user: User = Depends(current_user)):
     try:
         rows = await tasks_read.list_tasks(user)
         pending = [t for t in rows if t.get("status") != "completed"]
-        result = await agent.run(body.message, [t.model_dump() for t in body.history], pending)
+        meetings = [{"event_id": m["google_id"], "title": m["title"], "starts_at": m["starts_at"]}
+                    for m in await calendar.upcoming(user)]
+        result = await agent.run(body.message, [t.model_dump() for t in body.history], pending, meetings)
     except sarvam.SarvamError as e:
         raise HTTPException(e.status, str(e))
     if result["tasks"]:
@@ -67,4 +70,5 @@ async def chat(body: ChatIn, user: User = Depends(current_user)):
         await calendar.propose(user, event)
     lines, result["deletes"] = await actions.execute(user, result.pop("actions"), pending)
     result["reply"] = "\n".join(filter(None, [result["reply"], *lines]))
+    result["reply"] = localize(result["reply"], body.message)
     return result

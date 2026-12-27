@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 from app.agents.agent import parse_tasks
-from app.api import tasks_read
+from app.api import calendar, tasks_read
 from app.api.auth import User, current_user
 from app.main import app
 
@@ -12,6 +12,7 @@ def test_mock_chat(monkeypatch):
     async def nothing(*args): return []
     monkeypatch.setitem(app.dependency_overrides, current_user, lambda: User("u", "t"))
     monkeypatch.setattr(tasks_read, "list_tasks", nothing)
+    monkeypatch.setattr(calendar, "upcoming", nothing)
     monkeypatch.setattr(tasks_read, "save", nothing)
     data = TestClient(app).post("/api/chat", json={"message": "hi"}).json()
     assert data["mock"] is True and len(data["tasks"]) == 1

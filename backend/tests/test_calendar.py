@@ -43,3 +43,12 @@ def test_failure_then_retry_then_no_duplicate(fake):
     approve()
     assert fake["status"] == "completed" and fake["events"] == 1
     assert approve().status_code == 409 and fake["posted"] == 2
+
+def test_reschedule_patches_the_same_event(fake, monkeypatch):
+    patched = []
+    async def patch(self, url, **kwargs):
+        patched.append(url)
+        return httpx.Response(200, json={"id": kwargs["json"]["id"]})
+    monkeypatch.setattr(httpx.AsyncClient, "patch", patch)
+    r = TestClient(app).post(f"/api/calendar/{RUN}/approve", json={**EVENT, "event_id": "a" * 32})
+    assert "updated" in r.json()["message"] and patched[0].endswith("a" * 32) and fake["posted"] == 0
