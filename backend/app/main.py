@@ -63,9 +63,22 @@ async def chat(body: ChatIn, user: User = Depends(current_user)):
         result = await agent.run(body.message, [t.model_dump() for t in body.history], pending, meetings)
     except sarvam.SarvamError as e:
         raise HTTPException(e.status, str(e))
+    # Do not save a task that is already unfinished with the same title and date.
+    seen = {(t["title"].strip().casefold(), t.get("due_date")) for t in pending}
+    fresh, skipped = [], []
+    for task in result["tasks"]:
+        key = (task["title"].strip().casefold(), task.get("due_date"))
+        (skipped if key in seen else fresh).append(task)
+        seen.add(key)
     if result["tasks"]:
-        await tasks_read.save(user, result["tasks"])
-        result["reply"] = result["reply"].replace("Proposed tasks (not saved yet):", "Saved tasks:")
+        head, _, _ = result["reply"].partition("Proposed tasks (not saved yet):")
+        lines_saved = [f"- {t['title']} (due: {t['due_date'] or 'not set'}, {t['priority']})" for t in fresh]
+        if fresh:
+            await tasks_read.save(user, fresh)
+            lines_saved.insert(0, "Saved tasks:")
+        lines_saved += [f"Already on your list: {t['title']}" for t in skipped]
+        result["reply"] = head + "\n".join(lines_saved)
+        result["tasks"] = fresh
     for event in result["events"]:
         await calendar.propose(user, event)
     lines, result["deletes"] = await actions.execute(user, result.pop("actions"), pending)
