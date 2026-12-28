@@ -138,7 +138,7 @@ export default function BriefPanel({ api, ttsEnabled, speechLanguage }: Props) {
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-accent-text">
-                  Today’s brief (IST)
+                  Your reminder
                 </p>
                 {!brief.isEmpty && (
                   <p className="mt-0.5 text-xs text-ink-faint">
