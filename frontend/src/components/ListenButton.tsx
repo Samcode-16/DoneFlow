@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { DoneFlowApi } from "../lib/api";
-import { detectLanguage } from "../lib/format";
+import { resolveSpeechLanguage, type LanguagePreference } from "../lib/languages";
 import { IconStop, IconVolume } from "./Icons";
 
 type Props = {
   api: DoneFlowApi;
   text: string;
+  language?: LanguagePreference;
   cachedSrc?: string;
   onAudioCached?: (src: string) => void;
   compact?: boolean;
@@ -15,6 +16,7 @@ type Props = {
 export default function ListenButton({
   api,
   text,
+  language = "auto",
   cachedSrc,
   onAudioCached,
   compact = false,
@@ -24,13 +26,21 @@ export default function ListenButton({
   const [error, setError] = useState("");
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const srcRef = useRef<string | undefined>(cachedSrc);
+  const resolvedLang = resolveSpeechLanguage(text, language);
+  const langRef = useRef<string>(resolvedLang);
 
   useEffect(() => {
-    if (cachedSrc && cachedSrc !== srcRef.current) {
+    if (langRef.current !== resolvedLang) {
+      langRef.current = resolvedLang;
+      srcRef.current = cachedSrc;
+      audioRef.current?.pause();
+      audioRef.current = null;
+      setPlaying(false);
+    } else if (cachedSrc && cachedSrc !== srcRef.current) {
       srcRef.current = cachedSrc;
       audioRef.current = null;
     }
-  }, [cachedSrc]);
+  }, [cachedSrc, resolvedLang]);
 
   useEffect(() => {
     return () => {
@@ -51,7 +61,7 @@ export default function ListenButton({
     try {
       let src = srcRef.current;
       if (!src) {
-        const res = await api.synthesizeSpeech(text, detectLanguage(text));
+        const res = await api.synthesizeSpeech(text, resolvedLang);
         src = `data:audio/wav;base64,${res.audio}`;
         srcRef.current = src;
         onAudioCached?.(src);

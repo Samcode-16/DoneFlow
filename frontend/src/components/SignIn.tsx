@@ -53,7 +53,8 @@ export default function SignIn({ theme, onToggleTheme, onSignedIn }: Props) {
           Meetings, tasks, and approvals in one calm line.
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-ink-soft">
-          Speak or type in English, हिन्दी, or ಕನ್ನಡ. Every email and calendar invite waits on a
+          Speak or type across 11 Indian languages — English, हिन्दी, मराठी, বাংলা, தமிழ், తెలుగు,
+          ಕನ್ನಡ, മലയാളം, ગુજરાતી, ਪੰਜਾਬੀ, and ଓଡ଼ିଆ. Every email and calendar invite waits on a
           tear-off slip until you approve it.
         </p>
 

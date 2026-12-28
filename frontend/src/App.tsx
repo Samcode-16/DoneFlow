@@ -3,11 +3,13 @@ import ActivityView from "./components/ActivityView";
 import ApprovalsView from "./components/ApprovalsView";
 import Composer from "./components/Composer";
 import { IconLogOut, IconMoon, IconSun } from "./components/Icons";
+import LanguagePicker from "./components/LanguagePicker";
 import SignIn from "./components/SignIn";
 import TasksView from "./components/TasksView";
 import TodayView from "./components/TodayView";
 import { createApi, fetchHealth } from "./lib/api";
 import { formatHeaderDate } from "./lib/format";
+import { isValidLanguagePreference, type LanguagePreference } from "./lib/languages";
 import type {
   ActivityRun,
   CalendarEvent,
@@ -56,9 +58,22 @@ function makeId(): string {
     : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+const SPEECH_LANG_KEY = "doneflow-speech-lang";
+
+function initialSpeechLanguage(): LanguagePreference {
+  try {
+    const saved = localStorage.getItem(SPEECH_LANG_KEY);
+    if (isValidLanguagePreference(saved)) return saved;
+  } catch {
+    // Ignore storage errors.
+  }
+  return "auto";
+}
+
 export default function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem("token") ?? "");
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
+  const [speechLanguage, setSpeechLanguage] = useState<LanguagePreference>(initialSpeechLanguage);
   const [tab, setTab] = useState<TabId>("today");
 
   const [tasks, setTasks] = useState<Task[]>([]);
@@ -160,6 +175,15 @@ export default function App() {
 
   function toggleTheme() {
     setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  }
+
+  function changeSpeechLanguage(next: LanguagePreference) {
+    setSpeechLanguage(next);
+    try {
+      localStorage.setItem(SPEECH_LANG_KEY, next);
+    } catch {
+      // Ignore storage errors.
+    }
   }
 
   function pushAssistant(content: string, opts?: { error?: boolean; mock?: boolean }) {
@@ -283,6 +307,7 @@ export default function App() {
             </div>
 
             <div className="flex shrink-0 items-center gap-1">
+              <LanguagePicker value={speechLanguage} onChange={changeSpeechLanguage} />
               <button
                 type="button"
                 onClick={toggleTheme}
@@ -365,6 +390,8 @@ export default function App() {
             emailDrafts={emailDrafts}
             pendingDeletes={pendingDeletes}
             googleConnected={googleConnected}
+            ttsEnabled={health?.tts_enabled ?? true}
+            speechLanguage={speechLanguage}
             loading={loading}
             error={todayError}
             onRefresh={() => void loadAll()}
@@ -413,6 +440,7 @@ export default function App() {
         messages={messages}
         busy={chatBusy}
         ttsEnabled={health?.tts_enabled ?? true}
+        speechLanguage={speechLanguage}
         onSend={handleSendChat}
         onError={(msg) => pushAssistant(msg, { error: true })}
       />

@@ -34,12 +34,18 @@ export default function ApprovalsView({
   const [recipient, setRecipient] = useState("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
-  const [translateToEnglish, setTranslateToEnglish] = useState(true);
+  const [translateToEnglish, setTranslateToEnglish] = useState(false);
   const [draftBusy, setDraftBusy] = useState(false);
   const [draftNote, setDraftNote] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [recentSavedDraft, setRecentSavedDraft] = useState<EmailDraft | null>(null);
 
-  const pendingDrafts = emailDrafts.filter((d) => d.status === "draft");
-  const handledDrafts = emailDrafts.filter((d) => d.status !== "draft");
+  const mergedDrafts =
+    recentSavedDraft && !emailDrafts.some((d) => d.id === recentSavedDraft.id)
+      ? [recentSavedDraft, ...emailDrafts]
+      : emailDrafts;
+
+  const pendingDrafts = mergedDrafts.filter((d) => d.status === "draft");
+  const handledDrafts = mergedDrafts.filter((d) => d.status !== "draft");
   const pendingTotal = calendarRuns.length + pendingDrafts.length + pendingDeletes.length;
 
   async function handleConnectGoogle() {
@@ -57,24 +63,39 @@ export default function ApprovalsView({
   async function handleCreateDraft(e: FormEvent) {
     e.preventDefault();
     if (draftBusy) return;
+    const cleanTo = recipient.trim();
+    const cleanSubject = subject.trim();
+    const cleanBody = body.trim();
+    if (!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(cleanTo)) {
+      setDraftNote({ kind: "error", text: "Enter a valid recipient email address." });
+      return;
+    }
+    if (!cleanSubject || /[\r\n]/.test(cleanSubject)) {
+      setDraftNote({ kind: "error", text: "Enter a single-line subject." });
+      return;
+    }
+    if (!cleanBody) {
+      setDraftNote({ kind: "error", text: "Message body cannot be blank." });
+      return;
+    }
     setDraftBusy(true);
     setDraftNote(null);
     try {
-      await api.createEmailDraft({
-        recipient: recipient.trim(),
-        subject: subject.trim(),
-        body: body.trim(),
+      const saved = await api.createEmailDraft({
+        recipient: cleanTo,
+        subject: cleanSubject,
+        body: cleanBody,
         translate_to_english: translateToEnglish,
       });
+      setRecentSavedDraft(saved);
       setRecipient("");
       setSubject("");
       setBody("");
+      setTranslateToEnglish(false);
       setShowCompose(false);
       setDraftNote({
         kind: "ok",
-        text: translateToEnglish
-          ? "Draft saved with translated English text. Review the slip below before sending."
-          : "Draft saved. Review the slip below before sending.",
+        text: "Draft saved (not sent). Review the final text below and press Approve & send when ready.",
       });
       onRefresh();
     } catch (err) {
@@ -188,9 +209,18 @@ export default function ApprovalsView({
             />
           </div>
           <div>
-            <label htmlFor="draft-body" className="mb-1 block text-xs font-medium text-ink-soft">
-              Message (max 1000 characters)
-            </label>
+            <div className="mb-1 flex items-baseline justify-between gap-2">
+              <label htmlFor="draft-body" className="text-xs font-medium text-ink-soft">
+                Body
+              </label>
+              <span
+                className={`text-[11px] font-medium ${
+                  body.length >= 950 ? "text-danger-ink" : "text-ink-faint"
+                }`}
+              >
+                {body.length}/1000
+              </span>
+            </div>
             <textarea
               id="draft-body"
               required
@@ -198,7 +228,7 @@ export default function ApprovalsView({
               maxLength={1000}
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              placeholder="Write in English, हिन्दी, or ಕನ್ನಡ…"
+              placeholder="Write your email message…"
               className="w-full border border-rule-strong bg-bg px-3 py-2.5 text-sm leading-relaxed text-ink placeholder:text-ink-faint"
             />
           </div>
@@ -209,14 +239,14 @@ export default function ApprovalsView({
               onChange={(e) => setTranslateToEnglish(e.target.checked)}
               className="h-5 w-5 accent-[var(--accent)]"
             />
-            <span>Translate to English before review</span>
+            <span>Translate to English</span>
           </label>
           <button
             type="submit"
             disabled={draftBusy || !googleConnected}
             className="min-h-[44px] w-full bg-ink px-4 text-sm font-semibold text-bg disabled:opacity-45 sm:w-auto"
           >
-            {draftBusy ? "Saving draft…" : "Save draft for review"}
+            {draftBusy ? "Saving draft…" : "Save draft"}
           </button>
           {!googleConnected && (
             <p className="text-xs font-medium text-danger-ink">

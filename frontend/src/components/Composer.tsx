@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { DoneFlowApi } from "../lib/api";
-import { detectLanguage } from "../lib/format";
+import { resolveSpeechLanguage, type LanguagePreference } from "../lib/languages";
 import type { ChatMessage } from "../lib/types";
 import {
   IconChevronDown,
@@ -21,6 +21,7 @@ type Props = {
   messages: ChatMessage[];
   busy: boolean;
   ttsEnabled: boolean;
+  speechLanguage: LanguagePreference;
   onSend: (text: string) => Promise<SendResult>;
   onError: (msg: string) => void;
 };
@@ -35,11 +36,17 @@ function loadAutoSpeak(): boolean {
   }
 }
 
-export default function Composer({ api, messages, busy, ttsEnabled, onSend, onError }: Props) {
+export default function Composer({
+  api,
+  messages,
+  busy,
+  ttsEnabled,
+  speechLanguage,
+  onSend,
+  onError,
+}: Props) {
   const [text, setText] = useState("");
-  const [micState, setMicState] = useState<"idle" | "recording" | "transcribing" | "thinking">(
-    "idle"
-  );
+  const [micState, setMicState] = useState<"idle" | "recording" | "transcribing">("idle");
   const [seconds, setSeconds] = useState(0);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [dismissedId, setDismissedId] = useState<string | null>(null);
@@ -49,6 +56,7 @@ export default function Composer({ api, messages, busy, ttsEnabled, onSend, onEr
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const timerRef = useRef<number | null>(null);
+  const voiceDraftRef = useRef(false);
   const limitRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const logEndRef = useRef<HTMLDivElement | null>(null);
@@ -103,20 +111,25 @@ export default function Composer({ api, messages, busy, ttsEnabled, onSend, onEr
     });
   }
 
-  function cacheAudio(id: string, src: string) {
-    audioCacheRef.current.set(id, src);
+  function cacheKey(id: string, lang: string): string {
+    return `${id}:${lang}`;
+  }
+
+  function cacheAudio(id: string, lang: string, src: string) {
+    audioCacheRef.current.set(cacheKey(id, lang), src);
   }
 
   async function speakReply(id: string, replyText: string) {
     if (!ttsEnabled || !autoSpeak || !replyText.trim()) return;
     stopSpeaking();
     setSpeechNote("");
+    const lang = resolveSpeechLanguage(replyText, speechLanguage);
     try {
-      let src = audioCacheRef.current.get(id);
+      let src = audioCacheRef.current.get(cacheKey(id, lang));
       if (!src) {
-        const res = await api.synthesizeSpeech(replyText, detectLanguage(replyText));
+        const res = await api.synthesizeSpeech(replyText, lang);
         src = `data:audio/wav;base64,${res.audio}`;
-        cacheAudio(id, src);
+        cacheAudio(id, lang, src);
       }
       const audio = new Audio(src);
       activeAudioRef.current = audio;
@@ -146,15 +159,20 @@ export default function Composer({ api, messages, busy, ttsEnabled, onSend, onEr
     e.preventDefault();
     const cleaned = text.trim();
     if (!cleaned || busy) return;
+    const fromVoice = voiceDraftRef.current;
+    voiceDraftRef.current = false;
     stopSpeaking();
     setSpeechNote("");
     setText("");
     setDismissedId(null);
-    await onSend(cleaned);
+    const result = await onSend(cleaned);
+    if (fromVoice && result?.reply) {
+      await speakReply(result.id, result.reply);
+    }
   }
 
   async function toggleMic() {
-    if (micState === "transcribing" || micState === "thinking") return;
+    if (micState === "transcribing") return;
     if (micState === "recording") {
       recorderRef.current?.stop();
       return;
@@ -205,19 +223,14 @@ export default function Composer({ api, messages, busy, ttsEnabled, onSend, onEr
             return;
           }
 
-          // Hands-free assistant turn: send immediately and speak the reply aloud.
-          setDismissedId(null);
-          setText("");
-          setMicState("thinking");
-          const result = await onSend(spokenText);
+          // Put the transcript in the input so the user can check, edit, and press Send.
+          voiceDraftRef.current = true;
+          setText((prev) => (prev.trim() ? `${prev.trim()} ${spokenText}` : spokenText));
           setMicState("idle");
           setSeconds(0);
-
-          if (result && result.reply) {
-            await speakReply(result.id, result.reply);
-          }
+          inputRef.current?.focus();
         } catch (err) {
-          onError((err as Error).message || "Could not process voice command.");
+          onError((err as Error).message || "Could not transcribe voice recording.");
           setMicState("idle");
           setSeconds(0);
         }
@@ -231,7 +244,7 @@ export default function Composer({ api, messages, busy, ttsEnabled, onSend, onEr
     }
   }
 
-  const micBusy = micState === "transcribing" || micState === "thinking";
+  const micBusy = micState === "transcribing";
   const isSpeaking = speakingId !== null;
 
   return (
@@ -288,8 +301,13 @@ export default function Composer({ api, messages, busy, ttsEnabled, onSend, onEr
                         <ListenButton
                           api={api}
                           text={m.content}
-                          cachedSrc={audioCacheRef.current.get(m.id)}
-                          onAudioCached={(src) => cacheAudio(m.id, src)}
+                          language={speechLanguage}
+                          cachedSrc={audioCacheRef.current.get(
+                            cacheKey(m.id, resolveSpeechLanguage(m.content, speechLanguage))
+                          )}
+                          onAudioCached={(src) =>
+                            cacheAudio(m.id, resolveSpeechLanguage(m.content, speechLanguage), src)
+                          }
                         />
                       </div>
                     )}
@@ -338,8 +356,20 @@ export default function Composer({ api, messages, busy, ttsEnabled, onSend, onEr
                       <ListenButton
                         api={api}
                         text={latestReply.content}
-                        cachedSrc={audioCacheRef.current.get(latestReply.id)}
-                        onAudioCached={(src) => cacheAudio(latestReply.id, src)}
+                        language={speechLanguage}
+                        cachedSrc={audioCacheRef.current.get(
+                          cacheKey(
+                            latestReply.id,
+                            resolveSpeechLanguage(latestReply.content, speechLanguage)
+                          )
+                        )}
+                        onAudioCached={(src) =>
+                          cacheAudio(
+                            latestReply.id,
+                            resolveSpeechLanguage(latestReply.content, speechLanguage),
+                            src
+                          )
+                        }
                         compact
                       />
                     )
@@ -381,10 +411,8 @@ export default function Composer({ api, messages, busy, ttsEnabled, onSend, onEr
                 : micState === "recording"
                   ? `Stop recording (${seconds} seconds)`
                   : micState === "transcribing"
-                    ? "Listening to your voice"
-                    : micState === "thinking"
-                      ? "Handling your request"
-                      : "Speak command"
+                    ? "Transcribing your voice"
+                    : "Speak command"
             }
             aria-pressed={micState === "recording"}
             className={`relative flex h-[52px] w-[52px] shrink-0 items-center justify-center transition-colors disabled:opacity-50 ${
@@ -417,16 +445,17 @@ export default function Composer({ api, messages, busy, ttsEnabled, onSend, onEr
             id="desk-composer-input"
             type="text"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              if (!e.target.value) voiceDraftRef.current = false;
+              setText(e.target.value);
+            }}
             maxLength={2000}
             placeholder={
               micState === "recording"
                 ? "Listening… tap stop when done"
                 : micState === "transcribing"
-                  ? "Understanding your voice…"
-                  : micState === "thinking"
-                    ? "Working on it…"
-                    : isSpeaking
+                  ? "Transcribing…"
+                  : isSpeaking
                       ? "Speaking reply…"
                       : "Speak or type a command…"
             }

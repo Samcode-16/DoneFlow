@@ -17,7 +17,9 @@ import type {
   Task,
 } from "../lib/types";
 import { CalendarSlip, DeleteSlip, EmailSlip } from "./ApprovalSlips";
+import BriefPanel from "./BriefPanel";
 import { IconCalendar, IconCheck, IconRefresh } from "./Icons";
+import type { LanguagePreference } from "../lib/languages";
 
 type Props = {
   api: DoneFlowApi;
@@ -27,6 +29,8 @@ type Props = {
   emailDrafts: EmailDraft[];
   pendingDeletes: PendingDelete[];
   googleConnected: boolean;
+  ttsEnabled: boolean;
+  speechLanguage: LanguagePreference;
   loading: boolean;
   error: string;
   onRefresh: () => void;
@@ -85,6 +89,8 @@ export default function TodayView({
   emailDrafts,
   pendingDeletes,
   googleConnected,
+  ttsEnabled,
+  speechLanguage,
   loading,
   error,
   onRefresh,
@@ -351,6 +357,8 @@ export default function TodayView({
           Refresh
         </button>
       </div>
+
+      <BriefPanel api={api} ttsEnabled={ttsEnabled} speechLanguage={speechLanguage} />
 
       {(error || actionError) && (
         <div

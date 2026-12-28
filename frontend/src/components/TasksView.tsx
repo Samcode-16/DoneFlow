@@ -16,7 +16,7 @@ type Filter = "open" | "completed" | "all";
 
 export default function TasksView({ api, tasks, loading, error, onRefresh }: Props) {
   const [filter, setFilter] = useState<Filter>("open");
-  const [showAdd, setShowAdd] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newDue, setNewDue] = useState("");
   const [newPriority, setNewPriority] = useState<TaskPriority>("medium");
@@ -40,7 +40,11 @@ export default function TasksView({ api, tasks, loading, error, onRefresh }: Pro
   async function addTask(e: FormEvent) {
     e.preventDefault();
     const cleaned = newTitle.trim();
-    if (!cleaned || busyId) return;
+    if (!cleaned) {
+      setNote({ kind: "error", text: "Enter a task title." });
+      return;
+    }
+    if (busyId) return;
     setBusyId("add");
     setNote(null);
     try {
@@ -52,7 +56,7 @@ export default function TasksView({ api, tasks, loading, error, onRefresh }: Pro
       setNewTitle("");
       setNewDue("");
       setNewPriority("medium");
-      setShowAdd(false);
+      setShowDetails(false);
       setNote({ kind: "ok", text: `Added “${cleaned}”.` });
       onRefresh();
     } catch (err) {
@@ -74,7 +78,11 @@ export default function TasksView({ api, tasks, loading, error, onRefresh }: Pro
   async function saveEdit(e: FormEvent, taskId: string) {
     e.preventDefault();
     const cleaned = editTitle.trim();
-    if (!cleaned || busyId) return;
+    if (!cleaned) {
+      setNote({ kind: "error", text: "Title cannot be blank." });
+      return;
+    }
+    if (busyId) return;
     setBusyId(taskId);
     setNote(null);
     try {
@@ -129,63 +137,49 @@ export default function TasksView({ api, tasks, loading, error, onRefresh }: Pro
 
   return (
     <section aria-label="Tasks" className="space-y-4 pb-8">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule pb-3">
-        <div role="tablist" aria-label="Filter tasks" className="flex items-center gap-1">
-          {(
-            [
-              ["open", `Open (${openCount})`],
-              ["completed", `Done (${doneCount})`],
-              ["all", `All (${tasks.length})`],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              role="tab"
-              type="button"
-              aria-selected={filter === id}
-              onClick={() => setFilter(id)}
-              className={`min-h-[44px] px-3 text-xs font-semibold transition-colors ${
-                filter === id
-                  ? "border-b-2 border-accent text-ink"
-                  : "text-ink-faint hover:text-ink"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+      {/* Always-ready quick add */}
+      <form onSubmit={addTask} className="space-y-2.5 border border-rule-strong bg-surface p-3.5">
+        <label htmlFor="new-task-title" className="block text-xs font-bold uppercase tracking-[0.12em] text-accent-text">
+          Quick add task
+        </label>
+        <div className="flex gap-2">
+          <input
+            id="new-task-title"
+            type="text"
+            required
+            maxLength={200}
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder="What needs doing?"
+            className="min-h-[44px] min-w-0 flex-1 border border-rule-strong bg-bg px-3 text-sm text-ink placeholder:text-ink-faint"
+          />
+          <button
+            type="submit"
+            disabled={busyId === "add" || !newTitle.trim()}
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 bg-accent-fill px-3.5 text-xs font-bold text-accent-on hover:bg-accent-fill-hover disabled:opacity-45"
+          >
+            <IconPlus className="h-4 w-4" />
+            <span>{busyId === "add" ? "Saving…" : "Add"}</span>
+          </button>
         </div>
 
         <button
           type="button"
-          onClick={() => setShowAdd((v) => !v)}
-          className="inline-flex min-h-[44px] items-center gap-1.5 bg-accent-fill px-3.5 text-xs font-bold text-accent-on hover:bg-accent-fill-hover"
+          onClick={() => setShowDetails((v) => !v)}
+          className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-ink-soft underline underline-offset-4 hover:text-ink"
         >
-          {showAdd ? <IconX className="h-4 w-4" /> : <IconPlus className="h-4 w-4" />}
-          {showAdd ? "Cancel" : "New task"}
+          {showDetails ? (
+            <>
+              <IconX className="h-3.5 w-3.5" />
+              Hide date &amp; priority
+            </>
+          ) : (
+            "Set due date or priority"
+          )}
         </button>
-      </div>
 
-      {showAdd && (
-        <form onSubmit={addTask} className="space-y-3 border border-rule-strong bg-surface p-4">
-          <p className="text-xs font-bold uppercase tracking-[0.12em] text-accent-text">
-            Add task
-          </p>
-          <div>
-            <label htmlFor="new-task-title" className="mb-1 block text-xs font-medium text-ink-soft">
-              Title
-            </label>
-            <input
-              id="new-task-title"
-              type="text"
-              required
-              maxLength={200}
-              value={newTitle}
-              onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="What needs doing?"
-              className="min-h-[44px] w-full border border-rule-strong bg-bg px-3 text-sm text-ink placeholder:text-ink-faint"
-            />
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {showDetails && (
+          <div className="grid grid-cols-1 gap-3 border-t border-rule pt-3 sm:grid-cols-2">
             <div>
               <label htmlFor="new-task-due" className="mb-1 block text-xs font-medium text-ink-soft">
                 Due date
@@ -217,26 +211,55 @@ export default function TasksView({ api, tasks, loading, error, onRefresh }: Pro
               </select>
             </div>
           </div>
-          <button
-            type="submit"
-            disabled={busyId === "add" || !newTitle.trim()}
-            className="min-h-[44px] w-full bg-ink px-4 text-sm font-semibold text-bg disabled:opacity-45 sm:w-auto"
-          >
-            {busyId === "add" ? "Saving…" : "Save task"}
-          </button>
-        </form>
-      )}
+        )}
+      </form>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule pb-1">
+        <div role="tablist" aria-label="Filter tasks" className="flex items-center gap-1">
+          {(
+            [
+              ["open", `Open (${openCount})`],
+              ["completed", `Done (${doneCount})`],
+              ["all", `All (${tasks.length})`],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              role="tab"
+              type="button"
+              aria-selected={filter === id}
+              onClick={() => setFilter(id)}
+              className={`min-h-[44px] px-2.5 text-xs font-semibold transition-colors ${
+                filter === id
+                  ? "border-b-2 border-accent text-ink"
+                  : "text-ink-faint hover:text-ink"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       {(error || note) && (
         <div
           role={error || note?.kind === "error" ? "alert" : "status"}
-          className={`border px-3.5 py-2.5 text-sm ${
+          className={`flex flex-wrap items-center justify-between gap-2 border px-3.5 py-2.5 text-sm ${
             error || note?.kind === "error"
               ? "border-danger-rule bg-danger-tint font-medium text-danger-ink"
               : "border-rule bg-surface text-ink-soft"
           }`}
         >
-          {error || note?.text}
+          <span>{error || note?.text}</span>
+          {error && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="min-h-[44px] px-2 text-xs font-bold underline underline-offset-4"
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 
@@ -275,33 +298,57 @@ export default function TasksView({ api, tasks, loading, error, onRefresh }: Pro
                     onSubmit={(e) => saveEdit(e, t.id)}
                     className="space-y-3 border border-rule-strong bg-surface p-3.5"
                   >
-                    <input
-                      aria-label="Task title"
-                      type="text"
-                      required
-                      maxLength={200}
-                      value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
-                      className="min-h-[44px] w-full border border-rule-strong bg-bg px-3 text-sm text-ink"
-                    />
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor={`edit-title-${t.id}`}
+                        className="mb-1 block text-xs font-medium text-ink-soft"
+                      >
+                        Title
+                      </label>
                       <input
-                        aria-label="Due date"
-                        type="date"
-                        value={editDue}
-                        onChange={(e) => setEditDue(e.target.value)}
+                        id={`edit-title-${t.id}`}
+                        type="text"
+                        required
+                        maxLength={200}
+                        value={editTitle}
+                        onChange={(e) => setEditTitle(e.target.value)}
                         className="min-h-[44px] w-full border border-rule-strong bg-bg px-3 text-sm text-ink"
                       />
-                      <select
-                        aria-label="Priority"
-                        value={editPriority}
-                        onChange={(e) => setEditPriority(e.target.value as TaskPriority)}
-                        className="min-h-[44px] w-full border border-rule-strong bg-bg px-3 text-sm text-ink"
-                      >
-                        <option value="low">Low</option>
-                        <option value="medium">Medium</option>
-                        <option value="high">High</option>
-                      </select>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor={`edit-due-${t.id}`}
+                          className="mb-1 block text-xs font-medium text-ink-soft"
+                        >
+                          Due date
+                        </label>
+                        <input
+                          id={`edit-due-${t.id}`}
+                          type="date"
+                          value={editDue}
+                          onChange={(e) => setEditDue(e.target.value)}
+                          className="min-h-[44px] w-full border border-rule-strong bg-bg px-3 text-sm text-ink"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor={`edit-priority-${t.id}`}
+                          className="mb-1 block text-xs font-medium text-ink-soft"
+                        >
+                          Priority
+                        </label>
+                        <select
+                          id={`edit-priority-${t.id}`}
+                          value={editPriority}
+                          onChange={(e) => setEditPriority(e.target.value as TaskPriority)}
+                          className="min-h-[44px] w-full border border-rule-strong bg-bg px-3 text-sm text-ink"
+                        >
+                          <option value="low">Low</option>
+                          <option value="medium">Medium</option>
+                          <option value="high">High</option>
+                        </select>
+                      </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       <button
@@ -332,13 +379,17 @@ export default function TasksView({ api, tasks, loading, error, onRefresh }: Pro
                     onClick={() => !done && complete(t)}
                     disabled={done || isBusy}
                     aria-label={done ? `Completed: ${t.title}` : `Mark “${t.title}” done`}
-                    className={`mt-0.5 inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center border transition-colors ${
+                    className={`mt-0.5 inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center border transition-colors disabled:opacity-50 ${
                       done
                         ? "border-rule bg-stamp-bg text-stamp-ink"
                         : "border-rule-strong bg-surface text-ink hover:border-accent hover:bg-accent-tint"
                     }`}
                   >
-                    {done && <IconCheck className="h-4 w-4" />}
+                    {isBusy ? (
+                      <span className="text-[11px] font-bold">…</span>
+                    ) : done ? (
+                      <IconCheck className="h-4 w-4" />
+                    ) : null}
                   </button>
 
                   <div className="min-w-0 flex-1 pt-0.5">

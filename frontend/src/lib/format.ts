@@ -1,12 +1,7 @@
 import type { ActivityRun } from "./types";
+export { detectLanguage } from "./languages";
 
 const IST = "Asia/Kolkata";
-
-export function detectLanguage(text: string): "kn-IN" | "hi-IN" | "en-IN" {
-  if (/[\u0C80-\u0CFF]/.test(text)) return "kn-IN";
-  if (/[\u0900-\u097F]/.test(text)) return "hi-IN";
-  return "en-IN";
-}
 
 export function todayIsoIST(): string {
   const parts = new Intl.DateTimeFormat("en-CA", {
