@@ -1,0 +1,314 @@
+import { useState, type FormEvent } from "react";
+import type { DoneFlowApi } from "../lib/api";
+import { formatDateTimeIST, humanStatus } from "../lib/format";
+import type { CalendarRun, EmailDraft, PendingDelete } from "../lib/types";
+import { CalendarSlip, DeleteSlip, EmailSlip } from "./ApprovalSlips";
+import { IconMail, IconRefresh, IconX } from "./Icons";
+
+type Props = {
+  api: DoneFlowApi;
+  googleConnected: boolean;
+  calendarRuns: CalendarRun[];
+  emailDrafts: EmailDraft[];
+  pendingDeletes: PendingDelete[];
+  loading: boolean;
+  error: string;
+  onRefresh: () => void;
+  onDeleteResolved: (id: string) => void;
+};
+
+export default function ApprovalsView({
+  api,
+  googleConnected,
+  calendarRuns,
+  emailDrafts,
+  pendingDeletes,
+  loading,
+  error,
+  onRefresh,
+  onDeleteResolved,
+}: Props) {
+  const [connecting, setConnecting] = useState(false);
+  const [connectError, setConnectError] = useState("");
+  const [showCompose, setShowCompose] = useState(false);
+  const [recipient, setRecipient] = useState("");
+  const [subject, setSubject] = useState("");
+  const [body, setBody] = useState("");
+  const [translateToEnglish, setTranslateToEnglish] = useState(true);
+  const [draftBusy, setDraftBusy] = useState(false);
+  const [draftNote, setDraftNote] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+
+  const pendingDrafts = emailDrafts.filter((d) => d.status === "draft");
+  const handledDrafts = emailDrafts.filter((d) => d.status !== "draft");
+  const pendingTotal = calendarRuns.length + pendingDrafts.length + pendingDeletes.length;
+
+  async function handleConnectGoogle() {
+    setConnecting(true);
+    setConnectError("");
+    try {
+      const res = await api.connectGoogle();
+      if (res.url) window.location.href = res.url;
+    } catch (e) {
+      setConnectError((e as Error).message || "Could not connect Google.");
+      setConnecting(false);
+    }
+  }
+
+  async function handleCreateDraft(e: FormEvent) {
+    e.preventDefault();
+    if (draftBusy) return;
+    setDraftBusy(true);
+    setDraftNote(null);
+    try {
+      await api.createEmailDraft({
+        recipient: recipient.trim(),
+        subject: subject.trim(),
+        body: body.trim(),
+        translate_to_english: translateToEnglish,
+      });
+      setRecipient("");
+      setSubject("");
+      setBody("");
+      setShowCompose(false);
+      setDraftNote({
+        kind: "ok",
+        text: translateToEnglish
+          ? "Draft saved with translated English text. Review the slip below before sending."
+          : "Draft saved. Review the slip below before sending.",
+      });
+      onRefresh();
+    } catch (err) {
+      setDraftNote({ kind: "error", text: (err as Error).message });
+    } finally {
+      setDraftBusy(false);
+    }
+  }
+
+  return (
+    <section aria-label="Approvals" className="space-y-6 pb-8">
+      {/* Google connection bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border border-rule bg-surface px-4 py-3">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.12em] text-ink-faint">
+            Google account
+          </p>
+          <p className="mt-0.5 text-sm font-medium text-ink">
+            {googleConnected
+              ? "Connected for Calendar & Gmail drafts"
+              : "Connect Google to approve meetings and email"}
+          </p>
+        </div>
+        {!googleConnected && (
+          <button
+            type="button"
+            onClick={handleConnectGoogle}
+            disabled={connecting}
+            className="min-h-[44px] bg-accent-fill px-4 text-xs font-bold text-accent-on hover:bg-accent-fill-hover disabled:opacity-50"
+          >
+            {connecting ? "Opening…" : "Connect Google"}
+          </button>
+        )}
+      </div>
+
+      {(error || connectError || draftNote) && (
+        <div
+          role={error || connectError || draftNote?.kind === "error" ? "alert" : "status"}
+          className={`border px-3.5 py-2.5 text-sm ${
+            error || connectError || draftNote?.kind === "error"
+              ? "border-danger-rule bg-danger-tint font-medium text-danger-ink"
+              : "border-rule bg-surface text-ink-soft"
+          }`}
+        >
+          {connectError || error || draftNote?.text}
+        </div>
+      )}
+
+      {/* Actions row */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule pb-3">
+        <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">
+          Waiting slips ({pendingTotal})
+        </h2>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowCompose((v) => !v)}
+            className="inline-flex min-h-[44px] items-center gap-1.5 border border-rule-strong bg-surface px-3 text-xs font-semibold text-ink hover:border-ink"
+          >
+            {showCompose ? <IconX className="h-4 w-4" /> : <IconMail className="h-4 w-4" />}
+            {showCompose ? "Close" : "New draft"}
+          </button>
+          <button
+            type="button"
+            onClick={onRefresh}
+            aria-label="Refresh approvals"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center border border-rule bg-surface text-ink-soft hover:border-ink hover:text-ink"
+          >
+            <IconRefresh className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      {/* Create email draft form (shows translated text as a slip before sending) */}
+      {showCompose && (
+        <form onSubmit={handleCreateDraft} className="space-y-3 border border-rule-strong bg-surface p-4">
+          <p className="text-xs font-bold uppercase tracking-[0.12em] text-accent-text">
+            Create email draft
+          </p>
+          <p className="text-xs text-ink-soft">
+            Creates a Gmail draft only. You will review the final text on a tear-off slip before
+            anything is sent.
+          </p>
+          <div>
+            <label htmlFor="draft-to" className="mb-1 block text-xs font-medium text-ink-soft">
+              To
+            </label>
+            <input
+              id="draft-to"
+              type="email"
+              required
+              value={recipient}
+              onChange={(e) => setRecipient(e.target.value)}
+              placeholder="name@example.com"
+              className="min-h-[44px] w-full border border-rule-strong bg-bg px-3 text-sm text-ink placeholder:text-ink-faint"
+            />
+          </div>
+          <div>
+            <label htmlFor="draft-subject" className="mb-1 block text-xs font-medium text-ink-soft">
+              Subject
+            </label>
+            <input
+              id="draft-subject"
+              type="text"
+              required
+              maxLength={200}
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              placeholder="Short subject line"
+              className="min-h-[44px] w-full border border-rule-strong bg-bg px-3 text-sm text-ink placeholder:text-ink-faint"
+            />
+          </div>
+          <div>
+            <label htmlFor="draft-body" className="mb-1 block text-xs font-medium text-ink-soft">
+              Message (max 1000 characters)
+            </label>
+            <textarea
+              id="draft-body"
+              required
+              rows={4}
+              maxLength={1000}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              placeholder="Write in English, हिन्दी, or ಕನ್ನಡ…"
+              className="w-full border border-rule-strong bg-bg px-3 py-2.5 text-sm leading-relaxed text-ink placeholder:text-ink-faint"
+            />
+          </div>
+          <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={translateToEnglish}
+              onChange={(e) => setTranslateToEnglish(e.target.checked)}
+              className="h-5 w-5 accent-[var(--accent)]"
+            />
+            <span>Translate to English before review</span>
+          </label>
+          <button
+            type="submit"
+            disabled={draftBusy || !googleConnected}
+            className="min-h-[44px] w-full bg-ink px-4 text-sm font-semibold text-bg disabled:opacity-45 sm:w-auto"
+          >
+            {draftBusy ? "Saving draft…" : "Save draft for review"}
+          </button>
+          {!googleConnected && (
+            <p className="text-xs font-medium text-danger-ink">
+              Connect Google first to save a Gmail draft.
+            </p>
+          )}
+        </form>
+      )}
+
+      {/* Pending slips stack */}
+      {loading && pendingTotal === 0 ? (
+        <div className="space-y-3">
+          {[1, 2].map((n) => (
+            <div key={n} className="h-32 border border-rule bg-surface-muted" />
+          ))}
+        </div>
+      ) : pendingTotal === 0 ? (
+        <div className="border-y border-rule py-10">
+          <p className="text-base font-semibold text-ink">No slips waiting.</p>
+          <p className="mt-1 text-sm text-ink-soft">
+            Calendar invites, email drafts, and task deletions always appear here for approval
+            before anything happens.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {pendingDeletes.map((item) => (
+            <DeleteSlip
+              key={`del-${item.id}`}
+              item={item}
+              api={api}
+              onResolved={onDeleteResolved}
+              onSettled={onRefresh}
+            />
+          ))}
+          {calendarRuns.map((run) => (
+            <CalendarSlip
+              key={`cal-${run.id}`}
+              run={run}
+              api={api}
+              googleConnected={googleConnected}
+              onSettled={onRefresh}
+            />
+          ))}
+          {pendingDrafts.map((draft) => (
+            <EmailSlip key={`email-${draft.id}`} draft={draft} api={api} onSettled={onRefresh} />
+          ))}
+        </div>
+      )}
+
+      {/* Recent handled email drafts */}
+      {handledDrafts.length > 0 && (
+        <section aria-label="Handled email drafts" className="border-t border-rule pt-5">
+          <h3 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">
+            Recent email drafts
+          </h3>
+          <ul className="divide-y divide-rule border-t border-rule">
+            {handledDrafts.slice(0, 10).map((d) => (
+              <li key={d.id} className="space-y-1 py-3">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <p className="text-sm font-semibold text-ink">{d.subject}</p>
+                  <span
+                    className={`border px-2 py-0.5 text-[11px] font-bold uppercase tracking-[0.1em] ${
+                      d.status === "sent"
+                        ? "border-stamp-ink bg-stamp-bg text-stamp-ink"
+                        : d.status === "uncertain"
+                          ? "border-accent bg-accent-tint text-ink"
+                          : d.status === "failed" || d.status === "rejected"
+                            ? "border-danger-rule bg-danger-tint text-danger-ink"
+                            : "border-rule text-ink-soft"
+                    }`}
+                  >
+                    {humanStatus(d.status)}
+                  </span>
+                </div>
+                <p className="text-xs text-ink-faint">
+                  To {d.recipient}
+                  {d.created_at ? ` · ${formatDateTimeIST(d.created_at)}` : ""}
+                </p>
+                {d.status === "uncertain" && (
+                  <p className="text-xs font-medium text-accent-text">
+                    Check Gmail’s Sent folder before retrying.
+                  </p>
+                )}
+                <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-ink-soft">
+                  {d.body}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </section>
+  );
+}

@@ -1,1 +1,164 @@
 @import "tailwindcss";
+
+:root {
+  --bg: #F6F1E7;
+  --surface: #FCF9F2;
+  --surface-muted: #ECE4D5;
+  --ink: #1D1A15;
+  --ink-soft: #4F483C;
+  --ink-faint: #6B6153;
+  --rule: #D7CDBA;
+  --rule-strong: #B3A58E;
+  --accent: #C97B12;
+  --accent-fill: #E09124;
+  --accent-fill-hover: #CC8016;
+  --accent-on: #1B160F;
+  --accent-text: #8C4E00;
+  --accent-tint: #F5E6CD;
+  --danger-ink: #8C2F23;
+  --danger-tint: #F2E2DE;
+  --danger-rule: #C79A92;
+  --stamp-ink: #1D1A15;
+  --stamp-bg: #EDE6D8;
+  --focus: #8C4E00;
+}
+
+.dark {
+  --bg: #151310;
+  --surface: #1F1B16;
+  --surface-muted: #29241D;
+  --ink: #F2ECE0;
+  --ink-soft: #C9BFAE;
+  --ink-faint: #9E9382;
+  --rule: #352F27;
+  --rule-strong: #51493D;
+  --accent: #E69B32;
+  --accent-fill: #E69B32;
+  --accent-fill-hover: #F0AA46;
+  --accent-on: #1A150E;
+  --accent-text: #F2B454;
+  --accent-tint: #332613;
+  --danger-ink: #EDA094;
+  --danger-tint: #2F1D1A;
+  --danger-rule: #78443C;
+  --stamp-ink: #F2ECE0;
+  --stamp-bg: #2A251E;
+  --focus: #F2B454;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-accent: var(--accent);
+  --color-accent-fill: var(--accent-fill);
+  --color-accent-fill-hover: var(--accent-fill-hover);
+  --color-accent-on: var(--accent-on);
+  --color-accent-text: var(--accent-text);
+  --color-accent-tint: var(--accent-tint);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-tint: var(--danger-tint);
+  --color-danger-rule: var(--danger-rule);
+  --color-stamp-ink: var(--stamp-ink);
+  --color-stamp-bg: var(--stamp-bg);
+  --font-sans: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    overflow-x: clip;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--bg);
+    color: var(--ink);
+    font-feature-settings: "tnum" 1;
+    overflow-x: clip;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    font-family: inherit;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* Ensure touch targets are easy to hit on mobile */
+  input[type="date"],
+  input[type="datetime-local"],
+  input[type="number"],
+  input[type="text"],
+  input[type="email"],
+  input[type="password"],
+  textarea {
+    color-scheme: light;
+  }
+
+  .dark input[type="date"],
+  .dark input[type="datetime-local"],
+  .dark input[type="number"],
+  .dark input[type="text"],
+  .dark input[type="email"],
+  .dark input[type="password"],
+  .dark textarea {
+    color-scheme: dark;
+  }
+}
+
+/* Crisp flat rubber-stamp motif for server-confirmed Done state */
+@keyframes stamp-in {
+  0% {
+    transform: rotate(-8deg) scale(1.22);
+    opacity: 0;
+  }
+  100% {
+    transform: rotate(-5deg) scale(1);
+    opacity: 1;
+  }
+}
+
+.done-stamp {
+  animation: stamp-in 180ms ease-out forwards;
+  transform: rotate(-5deg);
+}
+
+/* Recording border pulse without shadows or glows */
+@keyframes record-ring {
+  0%, 100% {
+    outline-color: var(--danger-ink);
+  }
+  50% {
+    outline-color: transparent;
+  }
+}
+
+.recording-pulse {
+  outline: 2px solid var(--danger-ink);
+  outline-offset: 2px;
+  animation: record-ring 1s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .done-stamp,
+  .recording-pulse {
+    animation: none;
+  }
+}

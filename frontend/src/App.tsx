@@ -1,0 +1,421 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import ActivityView from "./components/ActivityView";
+import ApprovalsView from "./components/ApprovalsView";
+import Composer from "./components/Composer";
+import { IconLogOut, IconMoon, IconSun } from "./components/Icons";
+import SignIn from "./components/SignIn";
+import TasksView from "./components/TasksView";
+import TodayView from "./components/TodayView";
+import { createApi, fetchHealth } from "./lib/api";
+import { formatHeaderDate } from "./lib/format";
+import type {
+  ActivityRun,
+  CalendarEvent,
+  CalendarRun,
+  ChatMessage,
+  EmailDraft,
+  HealthInfo,
+  PendingDelete,
+  TabId,
+  Task,
+  ThemeMode,
+} from "./lib/types";
+
+const TABS: { id: TabId; label: string }[] = [
+  { id: "today", label: "Today" },
+  { id: "tasks", label: "Tasks" },
+  { id: "approvals", label: "Approvals" },
+  { id: "activity", label: "Activity" },
+];
+
+function initialTheme(): ThemeMode {
+  if (typeof document !== "undefined" && document.documentElement.classList.contains("dark")) {
+    return "dark";
+  }
+  return "light";
+}
+
+function applyTheme(mode: ThemeMode) {
+  const dark = mode === "dark";
+  document.documentElement.classList.toggle("dark", dark);
+  document.documentElement.style.colorScheme = mode;
+  try {
+    localStorage.setItem("doneflow-theme", mode);
+  } catch {
+    // Ignore storage errors in private browsing.
+  }
+  const color = dark ? "#151310" : "#F6F1E7";
+  document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+    meta.setAttribute("content", color);
+  });
+}
+
+function makeId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export default function App() {
+  const [token, setToken] = useState(() => sessionStorage.getItem("token") ?? "");
+  const [theme, setTheme] = useState<ThemeMode>(initialTheme);
+  const [tab, setTab] = useState<TabId>("today");
+
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [meetings, setMeetings] = useState<CalendarEvent[]>([]);
+  const [calendarRuns, setCalendarRuns] = useState<CalendarRun[]>([]);
+  const [emailDrafts, setEmailDrafts] = useState<EmailDraft[]>([]);
+  const [activity, setActivity] = useState<ActivityRun[]>([]);
+  const [pendingDeletes, setPendingDeletes] = useState<PendingDelete[]>([]);
+  const [googleConnected, setGoogleConnected] = useState(false);
+  const [health, setHealth] = useState<HealthInfo | null>(null);
+
+  const [loading, setLoading] = useState(false);
+  const [errors, setErrors] = useState({
+    tasks: "",
+    meetings: "",
+    approvals: "",
+    activity: "",
+  });
+
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [chatBusy, setChatBusy] = useState(false);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  messagesRef.current = messages;
+
+  const signOut = useCallback(() => {
+    sessionStorage.removeItem("token");
+    setToken("");
+    setTasks([]);
+    setMeetings([]);
+    setCalendarRuns([]);
+    setEmailDrafts([]);
+    setActivity([]);
+    setPendingDeletes([]);
+    setGoogleConnected(false);
+    setMessages([]);
+    setErrors({ tasks: "", meetings: "", approvals: "", activity: "" });
+  }, []);
+
+  const api = useMemo(() => createApi(token, signOut), [token, signOut]);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  useEffect(() => {
+    fetchHealth()
+      .then(setHealth)
+      .catch(() => setHealth(null));
+  }, []);
+
+  const loadAll = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    const [tasksRes, meetingsRes, pendingCalRes, googleRes, draftsRes, activityRes] =
+      await Promise.allSettled([
+        api.getTasks(),
+        api.getUpcomingMeetings(),
+        api.getPendingCalendar(),
+        api.getGoogleStatus(),
+        api.getEmailDrafts(),
+        api.getActivity(),
+      ]);
+
+    const nextErrors = { tasks: "", meetings: "", approvals: "", activity: "" };
+
+    if (tasksRes.status === "fulfilled") setTasks(tasksRes.value);
+    else nextErrors.tasks = tasksRes.reason?.message || "Could not load tasks.";
+
+    if (meetingsRes.status === "fulfilled") setMeetings(meetingsRes.value);
+    else nextErrors.meetings = meetingsRes.reason?.message || "Could not load upcoming meetings.";
+
+    if (pendingCalRes.status === "fulfilled") setCalendarRuns(pendingCalRes.value);
+    else nextErrors.approvals = pendingCalRes.reason?.message || "Could not load calendar approvals.";
+
+    if (googleRes.status === "fulfilled") setGoogleConnected(googleRes.value.connected);
+
+    if (draftsRes.status === "fulfilled") setEmailDrafts(draftsRes.value);
+    else if (!nextErrors.approvals) {
+      nextErrors.approvals = draftsRes.reason?.message || "Could not load email drafts.";
+    }
+
+    if (activityRes.status === "fulfilled") setActivity(activityRes.value);
+    else nextErrors.activity = activityRes.reason?.message || "Could not load activity.";
+
+    setErrors(nextErrors);
+    setLoading(false);
+  }, [api, token]);
+
+  useEffect(() => {
+    if (token) void loadAll();
+  }, [token, loadAll]);
+
+  function handleSignedIn(nextToken: string) {
+    sessionStorage.setItem("token", nextToken);
+    setTab("today");
+    setMessages([]);
+    setToken(nextToken);
+  }
+
+  function toggleTheme() {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  }
+
+  function pushAssistant(content: string, opts?: { error?: boolean; mock?: boolean }) {
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: makeId(),
+        role: "assistant",
+        content,
+        error: opts?.error,
+        mock: opts?.mock,
+        createdAt: new Date().toISOString(),
+      },
+    ]);
+  }
+
+  async function handleSendChat(
+    text: string
+  ): Promise<{ id: string; reply: string; error?: boolean } | null> {
+    if (chatBusy) return null;
+    setChatBusy(true);
+    const history = messagesRef.current
+      .filter((m) => !m.error)
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 1900) }));
+
+    setMessages((prev) => [
+      ...prev,
+      { id: makeId(), role: "user", content: text, createdAt: new Date().toISOString() },
+    ]);
+
+    try {
+      const res = await api.sendChat(text, history);
+      const id = makeId();
+      setMessages((prev) => [
+        ...prev,
+        {
+          id,
+          role: "assistant",
+          content: res.reply,
+          mock: res.mock,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      if (res.deletes && res.deletes.length > 0) {
+        const now = new Date().toISOString();
+        setPendingDeletes((prev) => {
+          const existing = new Set(prev.map((d) => d.id));
+          const added = res.deletes!
+            .filter((d) => !existing.has(d.id))
+            .map((d) => ({ id: d.id, title: d.title, requestedAt: now }));
+          return [...added, ...prev];
+        });
+      }
+      await loadAll();
+      return { id, reply: res.reply };
+    } catch (err) {
+      const message = (err as Error).message || "Could not reach the backend.";
+      const id = makeId();
+      setMessages((prev) => [
+        ...prev,
+        { id, role: "assistant", content: message, error: true, createdAt: new Date().toISOString() },
+      ]);
+      return { id, reply: message, error: true };
+    } finally {
+      setChatBusy(false);
+    }
+  }
+
+  function resolvePendingDelete(id: string) {
+    setPendingDeletes((prev) => prev.filter((d) => d.id !== id));
+  }
+
+  function handleTabKeyDown(e: KeyboardEvent<HTMLButtonElement>, idx: number) {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const nextIdx =
+      e.key === "ArrowRight" ? (idx + 1) % TABS.length : (idx - 1 + TABS.length) % TABS.length;
+    setTab(TABS[nextIdx].id);
+    document.getElementById(`tab-${TABS[nextIdx].id}`)?.focus();
+  }
+
+  if (!token) {
+    return <SignIn theme={theme} onToggleTheme={toggleTheme} onSignedIn={handleSignedIn} />;
+  }
+
+  const { weekday, dayMonth } = formatHeaderDate();
+  const pendingDraftsCount = emailDrafts.filter((d) => d.status === "draft").length;
+  const approvalsCount = calendarRuns.length + pendingDraftsCount + pendingDeletes.length;
+  const todayError = errors.tasks || errors.meetings || errors.approvals;
+
+  return (
+    <div className="min-h-dvh bg-bg text-ink">
+      {/* Top desk header */}
+      <header
+        className="sticky top-0 z-20 border-b border-rule bg-bg"
+        style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}
+      >
+        <div className="mx-auto max-w-2xl px-4">
+          <div className="flex items-center justify-between gap-3 py-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-bold uppercase tracking-[0.16em] text-accent-text">
+                  DoneFlow
+                </span>
+                {health && !health.live && (
+                  <span className="border border-rule-strong px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-ink-faint">
+                    Mock
+                  </span>
+                )}
+              </div>
+              <h1 className="truncate text-lg font-bold leading-tight tracking-tight text-ink">
+                {tab === "today"
+                  ? `${weekday}, ${dayMonth}`
+                  : tab === "tasks"
+                    ? "Tasks"
+                    : tab === "approvals"
+                      ? "Approvals"
+                      : "Activity"}
+              </h1>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={toggleTheme}
+                aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+                className="inline-flex h-[44px] w-[44px] items-center justify-center border border-transparent text-ink-soft hover:border-rule hover:text-ink"
+              >
+                {theme === "dark" ? (
+                  <IconSun className="h-5 w-5" />
+                ) : (
+                  <IconMoon className="h-5 w-5" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={signOut}
+                aria-label="Sign out"
+                title="Sign out"
+                className="inline-flex h-[44px] w-[44px] items-center justify-center border border-transparent text-ink-soft hover:border-rule hover:text-ink"
+              >
+                <IconLogOut className="h-5 w-5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Primary tab bar */}
+          <nav
+            role="tablist"
+            aria-label="Desk sections"
+            className="grid grid-cols-4 border-t border-rule"
+          >
+            {TABS.map((t, idx) => {
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  id={`tab-${t.id}`}
+                  role="tab"
+                  type="button"
+                  aria-selected={active}
+                  aria-controls={`panel-${t.id}`}
+                  tabIndex={active ? 0 : -1}
+                  onClick={() => setTab(t.id)}
+                  onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                  className={`relative flex min-h-[46px] items-center justify-center gap-1.5 px-1 text-[13px] font-semibold transition-colors ${
+                    active ? "text-ink" : "text-ink-faint hover:text-ink"
+                  }`}
+                >
+                  <span>{t.label}</span>
+                  {t.id === "approvals" && approvalsCount > 0 && (
+                    <span className="inline-flex min-w-[20px] items-center justify-center bg-accent-fill px-1.5 py-0.5 text-[11px] font-bold leading-none text-accent-on">
+                      {approvalsCount}
+                    </span>
+                  )}
+                  {active && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-x-2 bottom-0 h-[2px] bg-accent-fill"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+      </header>
+
+      {/* Main scrollable content */}
+      <main
+        id={`panel-${tab}`}
+        role="tabpanel"
+        aria-labelledby={`tab-${tab}`}
+        className="mx-auto max-w-2xl px-4 pb-44 pt-4"
+      >
+        {tab === "today" && (
+          <TodayView
+            api={api}
+            tasks={tasks}
+            meetings={meetings}
+            calendarRuns={calendarRuns}
+            emailDrafts={emailDrafts}
+            pendingDeletes={pendingDeletes}
+            googleConnected={googleConnected}
+            loading={loading}
+            error={todayError}
+            onRefresh={() => void loadAll()}
+            onDeleteResolved={resolvePendingDelete}
+            onOpenTab={setTab}
+          />
+        )}
+
+        {tab === "tasks" && (
+          <TasksView
+            api={api}
+            tasks={tasks}
+            loading={loading}
+            error={errors.tasks}
+            onRefresh={() => void loadAll()}
+          />
+        )}
+
+        {tab === "approvals" && (
+          <ApprovalsView
+            api={api}
+            googleConnected={googleConnected}
+            calendarRuns={calendarRuns}
+            emailDrafts={emailDrafts}
+            pendingDeletes={pendingDeletes}
+            loading={loading}
+            error={errors.approvals}
+            onRefresh={() => void loadAll()}
+            onDeleteResolved={resolvePendingDelete}
+          />
+        )}
+
+        {tab === "activity" && (
+          <ActivityView
+            items={activity}
+            loading={loading}
+            error={errors.activity}
+            onRefresh={() => void loadAll()}
+          />
+        )}
+      </main>
+
+      {/* Fixed bottom composer with large mic button and text input */}
+      <Composer
+        api={api}
+        messages={messages}
+        busy={chatBusy}
+        ttsEnabled={health?.tts_enabled ?? true}
+        onSend={handleSendChat}
+        onError={(msg) => pushAssistant(msg, { error: true })}
+      />
+    </div>
+  );
+}
