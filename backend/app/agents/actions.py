@@ -20,6 +20,18 @@ TOOLS = [
          ["recipient", "subject", "body"], ["recipient", "subject", "body"])]
 NAMES = {t["function"]["name"] for t in TOOLS}
 
+async def _log_action(user: User, tool_name: str, payload: dict, status: str, result: str) -> None:
+    try:
+        await supabase.query(
+            "POST",
+            "action_runs",
+            user.token,
+            json={"tool": tool_name, "input": payload, "status": status, "result": result},
+        )
+    except supabase.SupabaseError:
+        pass  # Do not fail an already-completed task action if audit logging hiccups
+
+
 async def execute(user: User, calls: list, pending: list) -> tuple[list[str], list[dict]]:
     """Returns reply lines and the deletions waiting for confirmation."""
     lines, deletes = [], []
@@ -41,9 +53,13 @@ async def execute(user: User, calls: list, pending: list) -> tuple[list[str], li
             title = known[task_id]  # only the user's own unfinished tasks
             if name == "delete_task":
                 deletes.append({"id": task_id, "title": title})
+                await _log_action(user, name, {"task_id": task_id, "title": title},
+                                  "awaiting_approval", "Waiting for user confirmation")
                 lines.append(f"Confirm below to delete: {title}")
             elif name == "complete_task":
                 await tasks_write.change("PATCH", task_id, user, {"status": "completed"})
+                await _log_action(user, name, {"task_id": task_id, "title": title},
+                                  "completed", f"Completed: {title}")
                 lines.append(f"Completed: {title}")
             else:
                 data = tasks_write.TaskEdit(**{k: v for k, v in args.items() if v}).model_dump(
@@ -51,7 +67,10 @@ async def execute(user: User, calls: list, pending: list) -> tuple[list[str], li
                 if not data:
                     raise ValueError("nothing to change")
                 await tasks_write.change("PATCH", task_id, user, data)
-                lines.append(f"Updated: {data.get('title', title)}")
+                updated_title = data.get("title", title)
+                await _log_action(user, name, {"task_id": task_id, **data},
+                                  "completed", f"Updated: {updated_title}")
+                lines.append(f"Updated: {updated_title}")
         except HTTPException as e:
             lines.append(f"{name} failed: {e.detail}")
         except (supabase.SupabaseError, KeyError, TypeError, ValueError, AttributeError):

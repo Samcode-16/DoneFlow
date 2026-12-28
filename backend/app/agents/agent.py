@@ -90,12 +90,12 @@ async def run(text: str, history: list | None = None, pending: list | None = Non
             bad += 1
     tasks, rejected = parse_tasks(others)
     rejected += bad
-    lines = [f"Meeting to approve: {e['title']} at {e['start']}" for e in events]
+    content = (message.get("content") or "").strip()
+    lines = [content] if content else []
+    lines += [f"Meeting to approve: {e['title']} at {e['start']}" for e in events]
     if tasks:
         lines.append("Proposed tasks (not saved yet):")
         lines += [f"- {t.title} (due: {t.due_date or 'not set'}, {t.priority})" for t in tasks]
-    elif message.get("content") and not events and not wanted:
-        lines.append(message["content"])
     if rejected:
         lines.append(f"{rejected} item(s) could not be read. Please rephrase.")
     if not lines and not wanted:

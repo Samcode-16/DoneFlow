@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from app.api import activity
 from app.api.auth import User, current_user
-from app.integrations import tts
+from app.integrations import sarvam, tts
 from app.main import app
 
 
@@ -92,10 +92,13 @@ def test_tts_speak_posts_expected_payload(monkeypatch):
     monkeypatch.setenv("SARVAM_API_KEY", "test-key")
     monkeypatch.setenv("SARVAM_TTS_MODEL", "test-tts-model")
     monkeypatch.setenv("SARVAM_TTS_SPEAKER", "test-speaker")
+    monkeypatch.setenv("MAX_LIVE_CALLS", "50")
+    monkeypatch.setattr(sarvam, "live_calls", 0)
     monkeypatch.setattr(tts.httpx, "AsyncClient", FakeAsyncClient)
 
     audio = asyncio.run(tts.speak("Namaste", "hi-IN"))
     assert audio == "UklGRg=="
+    assert sarvam.live_calls == 1
     assert captured["url"] == "https://api.sarvam.ai/text-to-speech"
     assert captured["headers"] == {"api-subscription-key": "test-key"}
     assert captured["json"] == {
@@ -104,3 +107,18 @@ def test_tts_speak_posts_expected_payload(monkeypatch):
         "model": "test-tts-model",
         "speaker": "test-speaker",
     }
+
+
+def test_tts_respects_max_live_calls(monkeypatch):
+    import asyncio
+    monkeypatch.setenv("SARVAM_TTS_ENABLED", "true")
+    monkeypatch.setenv("SARVAM_TTS_URL", "https://api.sarvam.ai/text-to-speech")
+    monkeypatch.setenv("SARVAM_API_KEY", "test-key")
+    monkeypatch.setenv("SARVAM_TTS_MODEL", "test-tts-model")
+    monkeypatch.setenv("SARVAM_TTS_SPEAKER", "test-speaker")
+    monkeypatch.setenv("MAX_LIVE_CALLS", "1")
+    monkeypatch.setattr(sarvam, "live_calls", 1)
+
+    with pytest.raises(tts.TTSError) as err:
+        asyncio.run(tts.speak("Namaste", "hi-IN"))
+    assert err.value.status == 429
