@@ -1,7 +1,7 @@
 {
   "name": "DoneFlow — Today's desk",
   "short_name": "DoneFlow",
-  "description": "A daily timeline for meetings, due tasks, and one-tap approvals.",
+  "description": "Meetings, due tasks, and tear-off approval slips in one daily timeline.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
