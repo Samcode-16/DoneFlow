@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import ActivityView from "./components/ActivityView";
 import ApprovalsView from "./components/ApprovalsView";
 import Composer from "./components/Composer";
+import ConversationThread from "./components/ConversationThread";
 import { IconLogOut, IconMoon, IconSun } from "./components/Icons";
 import LanguagePicker from "./components/LanguagePicker";
 import SignIn from "./components/SignIn";
@@ -9,7 +10,11 @@ import TasksView from "./components/TasksView";
 import TodayView from "./components/TodayView";
 import { createApi, fetchHealth } from "./lib/api";
 import { formatHeaderDate } from "./lib/format";
-import { isValidLanguagePreference, type LanguagePreference } from "./lib/languages";
+import {
+  isValidLanguagePreference,
+  resolveSpeechLanguage,
+  type LanguagePreference,
+} from "./lib/languages";
 import type {
   ActivityRun,
   CalendarEvent,
@@ -59,6 +64,15 @@ function makeId(): string {
 }
 
 const SPEECH_LANG_KEY = "doneflow-speech-lang";
+const AUTO_SPEAK_KEY = "doneflow-auto-speak";
+
+function initialAutoSpeak(): boolean {
+  try {
+    return localStorage.getItem(AUTO_SPEAK_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
 
 function initialSpeechLanguage(): LanguagePreference {
   try {
@@ -95,10 +109,32 @@ export default function App() {
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
+  const [autoSpeak, setAutoSpeak] = useState<boolean>(initialAutoSpeak);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [speechNote, setSpeechNote] = useState("");
   const messagesRef = useRef<ChatMessage[]>([]);
   messagesRef.current = messages;
+  const activeAudioRef = useRef<HTMLAudioElement | null>(null);
+  const audioCacheRef = useRef<Map<string, string>>(new Map());
+
+  const stopSpeaking = useCallback(() => {
+    if (activeAudioRef.current) {
+      activeAudioRef.current.pause();
+      activeAudioRef.current.currentTime = 0;
+      activeAudioRef.current = null;
+    }
+    setSpeakingId(null);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      activeAudioRef.current?.pause();
+    };
+  }, []);
 
   const signOut = useCallback(() => {
+    stopSpeaking();
+    audioCacheRef.current.clear();
     sessionStorage.removeItem("token");
     setToken("");
     setTasks([]);
@@ -109,8 +145,9 @@ export default function App() {
     setPendingDeletes([]);
     setGoogleConnected(false);
     setMessages([]);
+    setSpeechNote("");
     setErrors({ tasks: "", meetings: "", approvals: "", activity: "" });
-  }, []);
+  }, [stopSpeaking]);
 
   const api = useMemo(() => createApi(token, signOut), [token, signOut]);
 
@@ -200,11 +237,68 @@ export default function App() {
     ]);
   }
 
-  async function handleSendChat(
-    text: string
-  ): Promise<{ id: string; reply: string; error?: boolean } | null> {
-    if (chatBusy) return null;
+  function toggleAutoSpeak() {
+    setAutoSpeak((prev) => {
+      const next = !prev;
+      if (!next) stopSpeaking();
+      try {
+        localStorage.setItem(AUTO_SPEAK_KEY, next ? "on" : "off");
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  }
+
+  function getCachedAudio(id: string, lang: string): string | undefined {
+    return audioCacheRef.current.get(`${id}:${lang}`);
+  }
+
+  function cacheAudio(id: string, lang: string, src: string) {
+    audioCacheRef.current.set(`${id}:${lang}`, src);
+  }
+
+  async function speakReply(id: string, replyText: string) {
+    const ttsEnabled = health?.tts_enabled ?? true;
+    if (!ttsEnabled || !autoSpeak || !replyText.trim()) return;
+    stopSpeaking();
+    setSpeechNote("");
+    const lang = resolveSpeechLanguage(replyText, speechLanguage);
+    try {
+      let src = getCachedAudio(id, lang);
+      if (!src) {
+        const res = await api.synthesizeSpeech(replyText, lang);
+        src = `data:audio/wav;base64,${res.audio}`;
+        cacheAudio(id, lang, src);
+      }
+      const audio = new Audio(src);
+      activeAudioRef.current = audio;
+      setSpeakingId(id);
+      audio.onended = () => {
+        if (activeAudioRef.current === audio) activeAudioRef.current = null;
+        setSpeakingId((cur) => (cur === id ? null : cur));
+      };
+      audio.onerror = () => {
+        if (activeAudioRef.current === audio) activeAudioRef.current = null;
+        setSpeakingId((cur) => (cur === id ? null : cur));
+        setSpeechNote("Tap Listen to hear this reply.");
+      };
+      await audio.play();
+    } catch (err) {
+      activeAudioRef.current = null;
+      setSpeakingId(null);
+      const msg =
+        (err as Error)?.name === "NotAllowedError"
+          ? "Tap Listen to hear the spoken reply."
+          : (err as Error)?.message || "";
+      if (msg) setSpeechNote(msg);
+    }
+  }
+
+  async function handleSendChat(text: string, fromVoice = false): Promise<void> {
+    if (chatBusy) return;
     setChatBusy(true);
+    setSpeechNote("");
     const history = messagesRef.current
       .filter((m) => !m.error)
       .slice(-6)
@@ -239,7 +333,9 @@ export default function App() {
         });
       }
       await loadAll();
-      return { id, reply: res.reply };
+      if (fromVoice && res.reply) {
+        await speakReply(id, res.reply);
+      }
     } catch (err) {
       const message = (err as Error).message || "Could not reach the backend.";
       const id = makeId();
@@ -247,7 +343,6 @@ export default function App() {
         ...prev,
         { id, role: "assistant", content: message, error: true, createdAt: new Date().toISOString() },
       ]);
-      return { id, reply: message, error: true };
     } finally {
       setChatBusy(false);
     }
@@ -277,13 +372,13 @@ export default function App() {
 
   return (
     <div className="min-h-dvh bg-bg text-ink">
-      {/* Top desk header */}
+      {/* Top desk header — stacks cleanly on mobile, single row on laptop */}
       <header
         className="sticky top-0 z-20 border-b border-rule bg-bg"
         style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}
       >
-        <div className="mx-auto max-w-2xl px-4">
-          <div className="flex items-center justify-between gap-3 py-3">
+        <div className="mx-auto max-w-2xl px-4 md:max-w-3xl lg:flex lg:max-w-6xl lg:items-center lg:justify-between lg:gap-6 lg:px-6">
+          <div className="flex items-center justify-between gap-3 py-3 lg:shrink-0 lg:py-2.5">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold uppercase tracking-[0.16em] text-accent-text">
@@ -306,7 +401,7 @@ export default function App() {
               </h1>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1 lg:hidden">
               <LanguagePicker value={speechLanguage} onChange={changeSpeechLanguage} />
               <button
                 type="button"
@@ -336,7 +431,7 @@ export default function App() {
           <nav
             role="tablist"
             aria-label="Desk sections"
-            className="grid grid-cols-4 border-t border-rule"
+            className="grid grid-cols-4 border-t border-rule lg:flex lg:items-center lg:gap-1 lg:border-t-0"
           >
             {TABS.map((t, idx) => {
               const active = tab === t.id;
@@ -351,7 +446,7 @@ export default function App() {
                   tabIndex={active ? 0 : -1}
                   onClick={() => setTab(t.id)}
                   onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                  className={`relative flex min-h-[46px] items-center justify-center gap-1.5 px-1 text-[13px] font-semibold transition-colors ${
+                  className={`relative flex min-h-[46px] items-center justify-center gap-1.5 px-2 text-[13px] font-semibold transition-colors lg:px-4 ${
                     active ? "text-ink" : "text-ink-faint hover:text-ink"
                   }`}
                 >
@@ -371,79 +466,132 @@ export default function App() {
               );
             })}
           </nav>
+
+          {/* Desktop utility controls */}
+          <div className="hidden shrink-0 items-center gap-1 lg:flex">
+            <LanguagePicker value={speechLanguage} onChange={changeSpeechLanguage} />
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+              className="inline-flex h-[44px] w-[44px] items-center justify-center border border-transparent text-ink-soft hover:border-rule hover:text-ink"
+            >
+              {theme === "dark" ? (
+                <IconSun className="h-5 w-5" />
+              ) : (
+                <IconMoon className="h-5 w-5" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={signOut}
+              aria-label="Sign out"
+              title="Sign out"
+              className="inline-flex h-[44px] w-[44px] items-center justify-center border border-transparent text-ink-soft hover:border-rule hover:text-ink"
+            >
+              <IconLogOut className="h-5 w-5" />
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main scrollable content */}
-      <main
-        id={`panel-${tab}`}
-        role="tabpanel"
-        aria-labelledby={`tab-${tab}`}
-        className="mx-auto max-w-2xl px-4 pb-44 pt-4"
-      >
-        {tab === "today" && (
-          <TodayView
+      {/* Auto-adaptive workspace: single column on mobile/tablet, two-column desk on laptop */}
+      <div className="mx-auto flex max-w-2xl flex-col md:max-w-3xl md:px-6 lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:gap-8 lg:pt-6">
+        {/* Main desk column */}
+        <main
+          id={`panel-${tab}`}
+          role="tabpanel"
+          aria-labelledby={`tab-${tab}`}
+          className="order-2 min-w-0 px-4 pb-28 pt-4 md:px-0 lg:order-1 lg:pb-12 lg:pt-0"
+        >
+          {tab === "today" && (
+            <TodayView
+              api={api}
+              tasks={tasks}
+              meetings={meetings}
+              calendarRuns={calendarRuns}
+              emailDrafts={emailDrafts}
+              pendingDeletes={pendingDeletes}
+              googleConnected={googleConnected}
+              ttsEnabled={health?.tts_enabled ?? true}
+              speechLanguage={speechLanguage}
+              loading={loading}
+              error={todayError}
+              onRefresh={() => void loadAll()}
+              onDeleteResolved={resolvePendingDelete}
+              onOpenTab={setTab}
+            />
+          )}
+
+          {tab === "tasks" && (
+            <TasksView
+              api={api}
+              tasks={tasks}
+              loading={loading}
+              error={errors.tasks}
+              onRefresh={() => void loadAll()}
+            />
+          )}
+
+          {tab === "approvals" && (
+            <ApprovalsView
+              api={api}
+              googleConnected={googleConnected}
+              calendarRuns={calendarRuns}
+              emailDrafts={emailDrafts}
+              pendingDeletes={pendingDeletes}
+              loading={loading}
+              error={errors.approvals}
+              onRefresh={() => void loadAll()}
+              onDeleteResolved={resolvePendingDelete}
+            />
+          )}
+
+          {tab === "activity" && (
+            <ActivityView
+              items={activity}
+              loading={loading}
+              error={errors.activity}
+              onRefresh={() => void loadAll()}
+            />
+          )}
+        </main>
+
+        {/* Chat desk column: top thread + fixed bottom bar on mobile; sticky right rail on laptop */}
+        <aside
+          aria-label="Assistant chat"
+          className="order-1 lg:sticky lg:top-[5.5rem] lg:order-2 lg:flex lg:h-[calc(100dvh-7rem)] lg:flex-col lg:border lg:border-rule-strong lg:bg-surface"
+        >
+          <ConversationThread
             api={api}
-            tasks={tasks}
-            meetings={meetings}
-            calendarRuns={calendarRuns}
-            emailDrafts={emailDrafts}
-            pendingDeletes={pendingDeletes}
-            googleConnected={googleConnected}
-            ttsEnabled={health?.tts_enabled ?? true}
+            messages={messages}
+            busy={chatBusy}
             speechLanguage={speechLanguage}
-            loading={loading}
-            error={todayError}
-            onRefresh={() => void loadAll()}
-            onDeleteResolved={resolvePendingDelete}
-            onOpenTab={setTab}
+            speakingId={speakingId}
+            speechNote={speechNote}
+            getCachedAudio={getCachedAudio}
+            onCacheAudio={cacheAudio}
+            onStopSpeaking={stopSpeaking}
+            onClear={() => {
+              audioCacheRef.current.clear();
+              setSpeechNote("");
+              setMessages([]);
+            }}
           />
-        )}
 
-        {tab === "tasks" && (
-          <TasksView
+          <Composer
             api={api}
-            tasks={tasks}
-            loading={loading}
-            error={errors.tasks}
-            onRefresh={() => void loadAll()}
+            busy={chatBusy}
+            ttsEnabled={health?.tts_enabled ?? true}
+            autoSpeak={autoSpeak}
+            isSpeaking={speakingId !== null}
+            onToggleAutoSpeak={toggleAutoSpeak}
+            onStopSpeaking={stopSpeaking}
+            onSend={handleSendChat}
+            onError={(msg) => pushAssistant(msg, { error: true })}
           />
-        )}
-
-        {tab === "approvals" && (
-          <ApprovalsView
-            api={api}
-            googleConnected={googleConnected}
-            calendarRuns={calendarRuns}
-            emailDrafts={emailDrafts}
-            pendingDeletes={pendingDeletes}
-            loading={loading}
-            error={errors.approvals}
-            onRefresh={() => void loadAll()}
-            onDeleteResolved={resolvePendingDelete}
-          />
-        )}
-
-        {tab === "activity" && (
-          <ActivityView
-            items={activity}
-            loading={loading}
-            error={errors.activity}
-            onRefresh={() => void loadAll()}
-          />
-        )}
-      </main>
-
-      {/* Fixed bottom composer with large mic button and text input */}
-      <Composer
-        api={api}
-        messages={messages}
-        busy={chatBusy}
-        ttsEnabled={health?.tts_enabled ?? true}
-        speechLanguage={speechLanguage}
-        onSend={handleSendChat}
-        onError={(msg) => pushAssistant(msg, { error: true })}
-      />
+        </aside>
+      </div>
     </div>
   );
 }
