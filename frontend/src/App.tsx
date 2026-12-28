@@ -3,7 +3,7 @@ import ActivityView from "./components/ActivityView";
 import ApprovalsView from "./components/ApprovalsView";
 import Composer from "./components/Composer";
 import ConversationThread from "./components/ConversationThread";
-import { IconLogOut, IconMoon, IconSun } from "./components/Icons";
+import { IconMoon, IconSun } from "./components/Icons";
 import LanguagePicker from "./components/LanguagePicker";
 import SignIn from "./components/SignIn";
 import TasksView from "./components/TasksView";
@@ -89,6 +89,7 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
   const [speechLanguage, setSpeechLanguage] = useState<LanguagePreference>(initialSpeechLanguage);
   const [tab, setTab] = useState<TabId>("today");
+  const [confirmLogout, setConfirmLogout] = useState(false);
 
   const [tasks, setTasks] = useState<Task[]>([]);
   const [meetings, setMeetings] = useState<CalendarEvent[]>([]);
@@ -133,6 +134,7 @@ export default function App() {
   }, []);
 
   const signOut = useCallback(() => {
+    setConfirmLogout(false);
     stopSpeaking();
     audioCacheRef.current.clear();
     sessionStorage.removeItem("token");
@@ -150,6 +152,15 @@ export default function App() {
   }, [stopSpeaking]);
 
   const api = useMemo(() => createApi(token, signOut), [token, signOut]);
+
+  useEffect(() => {
+    if (!confirmLogout) return;
+    function onKey(e: globalThis.KeyboardEvent) {
+      if (e.key === "Escape") setConfirmLogout(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmLogout]);
 
   useEffect(() => {
     applyTheme(theme);
@@ -417,12 +428,10 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={signOut}
-                aria-label="Sign out"
-                title="Sign out"
-                className="inline-flex h-[44px] w-[44px] items-center justify-center border border-transparent text-ink-soft hover:border-rule hover:text-ink"
+                onClick={() => setConfirmLogout(true)}
+                className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap border border-rule bg-surface px-2.5 text-xs font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink"
               >
-                <IconLogOut className="h-5 w-5" />
+                Log out
               </button>
             </div>
           </div>
@@ -484,12 +493,10 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={signOut}
-              aria-label="Sign out"
-              title="Sign out"
-              className="inline-flex h-[44px] w-[44px] items-center justify-center border border-transparent text-ink-soft hover:border-rule hover:text-ink"
+              onClick={() => setConfirmLogout(true)}
+              className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap border border-rule bg-surface px-3 text-xs font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink"
             >
-              <IconLogOut className="h-5 w-5" />
+              Log out
             </button>
           </div>
         </div>
@@ -592,6 +599,46 @@ export default function App() {
           />
         </aside>
       </div>
+
+      {/* Confirm log out dialog */}
+      {confirmLogout && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4"
+          onClick={() => setConfirmLogout(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="logout-dialog-title"
+            className="w-full max-w-sm border border-rule-strong bg-surface p-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="logout-dialog-title" className="text-base font-bold text-ink">
+              Log out of DoneFlow?
+            </h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">
+              You will need to sign in again to access your tasks, meetings, and approvals.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setConfirmLogout(false)}
+                className="min-h-[44px] border border-rule-strong bg-bg px-4 text-sm font-medium text-ink hover:border-ink"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={signOut}
+                className="min-h-[44px] bg-ink px-4 text-sm font-semibold text-bg hover:opacity-90"
+              >
+                Log out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

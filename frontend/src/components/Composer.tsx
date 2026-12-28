@@ -191,7 +191,7 @@ export default function Composer({
                   ? "Transcribing…"
                   : isSpeaking
                     ? "Speaking reply…"
-                    : "Speak or type a command…"
+                    : "Speak or type…"
             }
             className="min-h-[48px] min-w-0 flex-1 border border-rule-strong bg-surface px-3 text-[15px] text-ink placeholder:text-ink-faint"
           />

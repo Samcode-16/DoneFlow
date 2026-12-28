@@ -159,6 +159,73 @@ type EmailSlipProps = {
 
 export function EmailSlip({ draft, api, onSettled }: EmailSlipProps) {
   const schedule = useDelayedCallback();
+  const [editing, setEditing] = useState(false);
+  const [recipient, setRecipient] = useState(draft.recipient);
+  const [subject, setSubject] = useState(draft.subject);
+  const [body, setBody] = useState(draft.body);
+  const [translateToEnglish, setTranslateToEnglish] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState("");
+  const [editNote, setEditNote] = useState("");
+
+  function openEdit() {
+    setRecipient(draft.recipient);
+    setSubject(draft.subject);
+    setBody(draft.body);
+    setTranslateToEnglish(false);
+    setEditError("");
+    setEditNote("");
+    setEditing(true);
+  }
+
+  async function saveEdit() {
+    if (saving) return;
+    const cleanTo = recipient.trim();
+    const cleanSubject = subject.trim();
+    const cleanBody = body.trim();
+    if (!/^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$/.test(cleanTo)) {
+      setEditError("Enter a valid recipient email address.");
+      return;
+    }
+    if (!cleanSubject || /[\r\n]/.test(cleanSubject)) {
+      setEditError("Enter a single-line subject.");
+      return;
+    }
+    if (!cleanBody) {
+      setEditError("Message body cannot be blank.");
+      return;
+    }
+
+    setSaving(true);
+    setEditError("");
+    setEditNote("");
+    try {
+      // Save the updated draft first so the original stays intact if this fails.
+      await api.createEmailDraft({
+        recipient: cleanTo,
+        subject: cleanSubject,
+        body: cleanBody,
+        translate_to_english: translateToEnglish,
+      });
+      try {
+        await api.rejectEmailDraft(draft.id);
+      } catch {
+        setEditing(false);
+        setEditNote(
+          "Updated draft saved, but the old draft could not be retired automatically. Please reject the old slip."
+        );
+        onSettled();
+        return;
+      }
+      setEditing(false);
+      setEditNote("Updated draft saved. Review the new slip before sending.");
+      onSettled();
+    } catch (err) {
+      setEditError((err as Error).message || "Could not save edited draft.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   async function handleApprove(): Promise<SlipResult> {
     const res = await api.approveAndSendEmail(draft.id);
@@ -187,16 +254,148 @@ export function EmailSlip({ draft, api, onSettled }: EmailSlipProps) {
       when={draft.created_at ? formatDateTimeIST(draft.created_at) : "Ready to review"}
       approveLabel="Approve & send"
       rejectLabel="Reject"
+      approveDisabled={editing || saving}
+      rejectDisabled={saving}
       onApprove={handleApprove}
       onReject={handleReject}
     >
-      <div className="border border-rule bg-bg p-3">
-        <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-faint">
-          Final text to send
-        </p>
-        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">
-          {draft.body}
-        </p>
+      <div className="space-y-2.5">
+        {!editing ? (
+          <>
+            <div className="border border-rule bg-bg p-3">
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.1em] text-ink-faint">
+                Final text to send
+              </p>
+              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-ink">
+                {draft.body}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openEdit}
+              className="inline-flex min-h-[44px] items-center text-xs font-semibold text-accent-text underline underline-offset-4 hover:text-ink"
+            >
+              Edit draft
+            </button>
+          </>
+        ) : (
+          <div className="space-y-3 border border-rule-strong bg-bg p-3">
+            <div>
+              <label
+                htmlFor={`email-to-${draft.id}`}
+                className="mb-1 block text-xs font-medium text-ink-soft"
+              >
+                To
+              </label>
+              <input
+                id={`email-to-${draft.id}`}
+                type="email"
+                value={recipient}
+                onChange={(e) => setRecipient(e.target.value)}
+                disabled={saving}
+                className="min-h-[44px] w-full border border-rule-strong bg-surface px-3 text-sm text-ink"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor={`email-subject-${draft.id}`}
+                className="mb-1 block text-xs font-medium text-ink-soft"
+              >
+                Subject
+              </label>
+              <input
+                id={`email-subject-${draft.id}`}
+                type="text"
+                maxLength={200}
+                value={subject}
+                onChange={(e) => setSubject(e.target.value)}
+                disabled={saving}
+                className="min-h-[44px] w-full border border-rule-strong bg-surface px-3 text-sm text-ink"
+              />
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-baseline justify-between gap-2">
+                <label
+                  htmlFor={`email-body-${draft.id}`}
+                  className="text-xs font-medium text-ink-soft"
+                >
+                  Body
+                </label>
+                <span
+                  className={`text-[11px] font-medium ${
+                    body.length >= 950 ? "text-danger-ink" : "text-ink-faint"
+                  }`}
+                >
+                  {body.length}/1000
+                </span>
+              </div>
+              <textarea
+                id={`email-body-${draft.id}`}
+                rows={4}
+                maxLength={1000}
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                disabled={saving}
+                className="w-full border border-rule-strong bg-surface px-3 py-2.5 text-sm leading-relaxed text-ink"
+              />
+            </div>
+
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2.5 text-sm text-ink">
+              <input
+                type="checkbox"
+                checked={translateToEnglish}
+                onChange={(e) => setTranslateToEnglish(e.target.checked)}
+                disabled={saving}
+                className="h-5 w-5 accent-[var(--accent)]"
+              />
+              <span>Translate to English</span>
+            </label>
+
+            {editError && (
+              <p
+                role="alert"
+                className="border border-danger-rule bg-danger-tint px-3 py-2 text-xs font-medium text-danger-ink"
+              >
+                {editError}
+              </p>
+            )}
+
+            <p className="text-[11px] text-ink-faint">
+              Saves a new draft for review and rejects the old one. Nothing sends until you press
+              Approve &amp; send.
+            </p>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={saveEdit}
+                disabled={saving}
+                className="min-h-[44px] bg-ink px-4 text-xs font-semibold text-bg disabled:opacity-50"
+              >
+                {saving ? "Saving…" : "Save edited draft"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(false);
+                  setEditError("");
+                }}
+                disabled={saving}
+                className="min-h-[44px] border border-rule-strong bg-surface px-4 text-xs font-medium text-ink disabled:opacity-50"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {editNote && (
+          <p role="status" className="text-xs font-medium text-ink-soft">
+            {editNote}
+          </p>
+        )}
       </div>
     </TearOffSlip>
   );
