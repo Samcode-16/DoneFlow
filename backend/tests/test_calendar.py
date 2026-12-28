@@ -9,12 +9,18 @@ EVENT = {"title": "Review", "start": "2027-06-01T11:00", "minutes": 30}
 
 @pytest.fixture
 def fake(monkeypatch):
-    state = {"status": "awaiting_approval", "google": [], "posted": 0, "events": 0}
+    state = {"status": "awaiting_approval", "google": [], "posted": 0, "events": 0, "busy": [], "note": None}
+    async def get(self, url, **kwargs):
+        return httpx.Response(200, json={"items": state["busy"]}, request=httpx.Request("GET", url))
+    monkeypatch.setattr(httpx.AsyncClient, "get", get)
     async def query(method, table, token, *, params=None, json=None):
         if method == "PATCH" and table == "action_runs":
             if params.get("status") and state["status"] not in ("awaiting_approval", "failed"):
                 return []
-            state["status"] = json["status"]
+            state["note"] = json.get("result", state["note"])
+            state["status"] = json.get("status", state["status"])
+        if method == "GET" and table == "action_runs":
+            return [{"id": RUN, "result": state["note"]}]
         if table == "calendar_events":
             state["events"] += 1
         return [{"id": RUN}]
@@ -52,3 +58,10 @@ def test_reschedule_patches_the_same_event(fake, monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "patch", patch)
     r = TestClient(app).post(f"/api/calendar/{RUN}/approve", json={**EVENT, "event_id": "a" * 32})
     assert "updated" in r.json()["message"] and patched[0].endswith("a" * 32) and fake["posted"] == 0
+
+def test_clash_needs_a_second_approval(fake):
+    fake["busy"] = [{"id": "x", "summary": "Standup", "start": {"dateTime": "2027-06-01T11:00:00+05:30"}}]
+    fake["google"] = [200]
+    first = approve()
+    assert first.status_code == 409 and "Standup" in first.json()["detail"] and fake["posted"] == 0
+    assert approve().status_code == 200 and fake["posted"] == 1

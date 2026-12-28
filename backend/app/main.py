@@ -79,9 +79,8 @@ async def chat(body: ChatIn, user: User = Depends(current_user)):
         lines_saved += [f"Already on your list: {t['title']}" for t in skipped]
         result["reply"] = head + "\n".join(lines_saved)
         result["tasks"] = fresh
-    for event in result["events"]:
-        await calendar.propose(user, event)
+    notes = await calendar.check(user, result["events"], meetings)
     lines, result["deletes"] = await actions.execute(user, result.pop("actions"), pending)
-    result["reply"] = "\n".join(filter(None, [result["reply"], *lines]))
+    result["reply"] = "\n".join(filter(None, [result["reply"], *notes, *lines]))
     result["reply"] = localize(result["reply"], body.message)
     return result
