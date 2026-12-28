@@ -30,8 +30,37 @@ async def upcoming(user: User = Depends(current_user)):
 
 @router.get("/pending")
 async def pending(user: User = Depends(current_user)):
-    return await supabase.query("GET", "action_runs", user.token, params={
+    rows = await supabase.query("GET", "action_runs", user.token, params={
         "tool": f"eq.{TOOL}", "status": "in.(awaiting_approval,failed)", "order": "created_at.desc"})
+    now = datetime.now(IST)
+    def upcoming_card(row: dict) -> bool:
+        start = datetime.fromisoformat(row["input"]["start"])
+        return (start if start.tzinfo else start.replace(tzinfo=IST)) > now
+    return [r for r in rows if upcoming_card(r)]  # meetings that already passed are hidden
+
+async def check(user: User, events: list, meetings: list) -> list[str]:
+    """Creates approval cards, skipping past or repeated ones and pointing out clashes."""
+    def when(value: str) -> datetime:
+        t = datetime.fromisoformat(value)
+        return t if t.tzinfo else t.replace(tzinfo=IST)
+    waiting = [r["input"] for r in await pending(user)] if events else []
+    taken = [(m["title"], when(m["starts_at"]), m["event_id"]) for m in meetings]
+    taken += [(w["title"], when(w["start"]), None) for w in waiting]
+    lines = []
+    for event in events:
+        start, title = when(event["start"]), event["title"]
+        if start <= datetime.now(IST):
+            lines.append(f"That time has already passed: {title}")
+            continue
+        if any(w["title"].casefold() == title.casefold() and when(w["start"]) == start for w in waiting):
+            lines.append(f"Already waiting for your approval: {title}")
+            continue
+        other = next((t for t, s, i in taken if s == start and (not i or i != event.get("event_id"))), None)
+        if other:
+            lines.append(f"Time clash: “{other}” is also at this time. Approve only if you want both.")
+        await propose(user, event)
+        taken.append((title, start, None))
+    return lines
 
 async def move(user: User, run_id: UUID, data: dict):
     # One conditional update, so a double click cannot run the action twice.
@@ -45,6 +74,19 @@ async def reject(run_id: UUID, user: User = Depends(current_user)):
     await move(user, run_id, {"status": "rejected", "result": "Rejected by user"})
     return {"message": "Rejected. Nothing was added"}
 
+async def clashes(google: str, start: datetime, minutes: int, skip: str | None) -> list[str]:
+    """Titles of timed events in the user's Google Calendar that overlap."""
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            r = await client.get(EVENTS, headers={"Authorization": f"Bearer {google}"}, params={
+                "timeMin": start.isoformat(), "timeMax": (start + timedelta(minutes=minutes)).isoformat(),
+                "singleEvents": "true", "maxResults": "5"})
+        r.raise_for_status()
+        return [e.get("summary", "Untitled") for e in r.json().get("items", [])
+                if e.get("id") != skip and "dateTime" in e.get("start", {})]
+    except (httpx.HTTPError, ValueError):
+        raise HTTPException(502, "Could not check your calendar, so nothing was added. Try again")
+
 @router.post("/{run_id}/approve")
 async def approve(run_id: UUID, event: Event, user: User = Depends(current_user)):
     google = await get_access_token(user.id)
@@ -54,6 +96,14 @@ async def approve(run_id: UUID, event: Event, user: User = Depends(current_user)
     if event.event_id and not await supabase.query("GET", "calendar_events", user.token,
                                                    params={"google_id": f"eq.{event.event_id}"}):
         raise HTTPException(404, "That meeting was not created through DoneFlow")
+    found = await clashes(google, start, event.minutes, event.event_id)
+    if found:
+        warning = (f"You already have “{found[0]}” around {start.astimezone(IST):%d %b, %H:%M}. "
+                   "Press Approve again only if you want both")
+        rows = await supabase.query("GET", "action_runs", user.token, params={"id": f"eq.{run_id}"})
+        if rows and rows[0].get("result") != warning:  # first press warns, second confirms
+            await move(user, run_id, {"result": warning})
+            raise HTTPException(409, warning)
     await move(user, run_id, {"status": "running", "input": event.model_dump(mode="json")})
     try:
         await supabase.query("POST", "approvals", user.token, json={"action_id": str(run_id), "decision": "approved"})
