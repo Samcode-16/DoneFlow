@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DoneFlowApi } from "../lib/api";
 import { buildDailyBrief, type DailyBrief } from "../lib/brief";
-import { resolveSpeechLanguage, type LanguagePreference } from "../lib/languages";
+import { getLanguageMeta, type LanguagePreference, type SpeechLanguageCode } from "../lib/languages";
 import { IconStop, IconVolume, IconX } from "./Icons";
 
 type Props = {
@@ -35,7 +35,7 @@ export default function BriefPanel({ api, ttsEnabled, speechLanguage }: Props) {
     setPlaying(false);
   }
 
-  async function playBrief(text: string) {
+  async function playBrief(text: string, lang: SpeechLanguageCode) {
     if (!ttsEnabled) {
       setAudioNote("Speech is disabled on the server.");
       return;
@@ -43,7 +43,6 @@ export default function BriefPanel({ api, ttsEnabled, speechLanguage }: Props) {
     stopAudio();
     setAudioNote("");
     setAudioBusy(true);
-    const lang = resolveSpeechLanguage(text, speechLanguage);
     const key = `${lang}:${text}`;
     try {
       let src = cacheRef.current?.key === key ? cacheRef.current.src : null;
@@ -82,10 +81,10 @@ export default function BriefPanel({ api, ttsEnabled, speechLanguage }: Props) {
     setAudioNote("");
     try {
       const [tasks, meetings] = await Promise.all([api.getTasks(), api.getUpcomingMeetings()]);
-      const summary = buildDailyBrief(tasks, meetings);
+      const summary = buildDailyBrief(tasks, meetings, new Date(), speechLanguage);
       setBrief(summary);
       setLoading(false);
-      await playBrief(summary.text);
+      await playBrief(summary.text, summary.language);
     } catch (err) {
       setLoading(false);
       setError((err as Error).message || "Could not build today's briefing.");
@@ -137,9 +136,15 @@ export default function BriefPanel({ api, ttsEnabled, speechLanguage }: Props) {
           <div className="px-4 py-3">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-accent-text">
-                  Your reminder
-                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-accent-text">
+                    Your reminder
+                  </p>
+                  <span className="border border-rule bg-surface-muted px-1.5 py-0.5 text-[10px] font-semibold text-ink-soft">
+                    {getLanguageMeta(brief.language).label}
+                    {brief.autoDetected ? " · auto" : ""}
+                  </span>
+                </div>
                 {!brief.isEmpty && (
                   <p className="mt-0.5 text-xs text-ink-faint">
                     {brief.meetingCount} {brief.meetingCount === 1 ? "meeting" : "meetings"} ·{" "}
@@ -175,7 +180,7 @@ export default function BriefPanel({ api, ttsEnabled, speechLanguage }: Props) {
               ) : (
                 <button
                   type="button"
-                  onClick={() => playBrief(brief.text)}
+                  onClick={() => playBrief(brief.text, brief.language)}
                   disabled={audioBusy}
                   className="inline-flex min-h-[44px] items-center gap-1.5 border border-rule-strong bg-bg px-3.5 text-xs font-semibold text-ink hover:border-ink disabled:opacity-50"
                 >

@@ -1,3 +1,4 @@
+import type { LanguagePreference } from "./languages";
 import type {
   ActivityRun,
   CalendarEvent,
@@ -277,10 +278,12 @@ export const createApi = (token: string, onUnauthorized: () => void) => ({
       onUnauthorized
     ),
 
-  transcribeVoice: (audio: Blob) => {
+  transcribeVoice: (audio: Blob, language: LanguagePreference = "auto") => {
     const baseMime = (audio.type || "audio/webm").split(";")[0].trim().toLowerCase();
+    const query =
+      language && language !== "auto" ? `?language=${encodeURIComponent(language)}` : "";
     return request<{ text: string; mock?: boolean }>(
-      "/api/voice",
+      `/api/voice${query}`,
       token,
       {
         method: "POST",

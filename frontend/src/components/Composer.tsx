@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { DoneFlowApi } from "../lib/api";
+import type { LanguagePreference } from "../lib/languages";
 import { IconMic, IconSend, IconStop, IconVolume } from "./Icons";
 
 type Props = {
@@ -8,6 +9,7 @@ type Props = {
   ttsEnabled: boolean;
   autoSpeak: boolean;
   isSpeaking: boolean;
+  speechLanguage: LanguagePreference;
   onToggleAutoSpeak: () => void;
   onStopSpeaking: () => void;
   onSend: (text: string, fromVoice: boolean) => Promise<void>;
@@ -20,6 +22,7 @@ export default function Composer({
   ttsEnabled,
   autoSpeak,
   isSpeaking,
+  speechLanguage,
   onToggleAutoSpeak,
   onStopSpeaking,
   onSend,
@@ -96,7 +99,7 @@ export default function Composer({
         setMicState("transcribing");
         try {
           const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
-          const voiceRes = await api.transcribeVoice(blob);
+          const voiceRes = await api.transcribeVoice(blob, speechLanguage);
           const spokenText = voiceRes.text.trim();
           if (!spokenText) {
             onError("No speech was detected. Please try again.");

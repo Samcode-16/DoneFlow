@@ -68,6 +68,48 @@ export function resolveSpeechLanguage(
   return preference === "auto" ? detectLanguage(text) : preference;
 }
 
+/**
+ * Picks the most frequently used language across task titles (falling back to
+ * meeting titles if there are no tasks, and English when empty).
+ * Counts open tasks first; if there are no open tasks, falls back to all tasks.
+ * Ties prefer the earliest item in the provided order.
+ */
+export function detectDominantLanguage(
+  items: { text: string; active?: boolean }[]
+): SpeechLanguageCode {
+  const activeItems = items.filter((item) => item.active !== false && item.text.trim().length > 0);
+  const pool =
+    activeItems.length > 0
+      ? activeItems
+      : items.filter((item) => item.text.trim().length > 0);
+
+  if (pool.length === 0) return "en-IN";
+
+  const counts = new Map<SpeechLanguageCode, number>();
+  const firstSeen = new Map<SpeechLanguageCode, number>();
+
+  pool.forEach((item, idx) => {
+    const lang = detectLanguage(item.text);
+    counts.set(lang, (counts.get(lang) ?? 0) + 1);
+    if (!firstSeen.has(lang)) firstSeen.set(lang, idx);
+  });
+
+  let bestLang: SpeechLanguageCode = "en-IN";
+  let bestCount = -1;
+  let bestOrder = Number.MAX_SAFE_INTEGER;
+
+  for (const [lang, count] of counts.entries()) {
+    const order = firstSeen.get(lang) ?? Number.MAX_SAFE_INTEGER;
+    if (count > bestCount || (count === bestCount && order < bestOrder)) {
+      bestLang = lang;
+      bestCount = count;
+      bestOrder = order;
+    }
+  }
+
+  return bestLang;
+}
+
 export function isValidLanguagePreference(value: string | null): value is LanguagePreference {
   if (value === "auto") return true;
   return SPEECH_LANGUAGES.some((l) => l.code === value);

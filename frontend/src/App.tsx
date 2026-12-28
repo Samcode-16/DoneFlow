@@ -617,6 +617,7 @@ export default function App() {
             ttsEnabled={health?.tts_enabled ?? true}
             autoSpeak={autoSpeak}
             isSpeaking={speakingId !== null}
+            speechLanguage={speechLanguage}
             onToggleAutoSpeak={toggleAutoSpeak}
             onStopSpeaking={stopSpeaking}
             onSend={handleSendChat}
