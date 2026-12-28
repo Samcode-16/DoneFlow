@@ -144,3 +144,68 @@ export const IconMessage = ({ className }: IconProps) => (
     <path d="M4 5h16v11H8l-4 3.5V5Z" />
   </svg>
 );
+
+export const IconBriefcase = ({ className }: IconProps) => (
+  <svg {...base(className)}>
+    <rect x="3" y="7.5" width="18" height="12" rx="1.5" />
+    <path d="M8.5 7.5V5.5a1.5 1.5 0 0 1 1.5-1.5h4a1.5 1.5 0 0 1 1.5 1.5v2" />
+    <line x1="3" y1="12.5" x2="21" y2="12.5" />
+  </svg>
+);
+
+export const IconBook = ({ className }: IconProps) => (
+  <svg {...base(className)}>
+    <path d="M4 5.5A2 2 0 0 1 6 3.5h13v16H6a2 2 0 0 0-2 2v-16Z" />
+    <path d="M4 19.5A2 2 0 0 1 6 17.5h13" />
+    <line x1="9" y1="8.5" x2="15.5" y2="8.5" />
+  </svg>
+);
+
+export const IconClock = ({ className }: IconProps) => (
+  <svg {...base(className)}>
+    <circle cx="12" cy="12" r="8.5" />
+    <polyline points="12 7 12 12 15.5 14" />
+  </svg>
+);
+
+export const IconShield = ({ className }: IconProps) => (
+  <svg {...base(className)}>
+    <path d="M12 3l7.5 3.2v5.4c0 4.6-3.1 8-7.5 9.4-4.4-1.4-7.5-4.8-7.5-9.4V6.2L12 3Z" />
+    <polyline points="9 12.2 11.2 14.4 15.5 9.8" />
+  </svg>
+);
+
+export const IconGlobe = ({ className }: IconProps) => (
+  <svg {...base(className)}>
+    <circle cx="12" cy="12" r="8.5" />
+    <ellipse cx="12" cy="12" rx="3.8" ry="8.5" />
+    <line x1="3.5" y1="12" x2="20.5" y2="12" />
+  </svg>
+);
+
+export const IconArrowLeft = ({ className }: IconProps) => (
+  <svg {...base(className)}>
+    <line x1="19" y1="12" x2="5" y2="12" />
+    <polyline points="11 6 5 12 11 18" />
+  </svg>
+);
+
+export const IconArrowRight = ({ className }: IconProps) => (
+  <svg {...base(className)}>
+    <line x1="5" y1="12" x2="19" y2="12" />
+    <polyline points="13 6 19 12 13 18" />
+  </svg>
+);
+
+export const IconPause = ({ className }: IconProps) => (
+  <svg {...base(className)}>
+    <rect x="6.5" y="5.5" width="3.5" height="13" fill="currentColor" stroke="none" />
+    <rect x="14" y="5.5" width="3.5" height="13" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const IconPlay = ({ className }: IconProps) => (
+  <svg {...base(className)}>
+    <polygon points="7 5 19 12 7 19" fill="currentColor" stroke="none" />
+  </svg>
+);

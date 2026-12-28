@@ -1,15 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { signInWithPassword } from "../lib/api";
-import { IconMoon, IconSun } from "./Icons";
+import { IconArrowLeft, IconMoon, IconSun } from "./Icons";
 import type { ThemeMode } from "../lib/types";
 
 type Props = {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onSignedIn: (token: string) => void;
+  onBackToWelcome?: () => void;
 };
 
-export default function SignIn({ theme, onToggleTheme, onSignedIn }: Props) {
+export default function SignIn({ theme, onToggleTheme, onSignedIn, onBackToWelcome }: Props) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -34,7 +35,20 @@ export default function SignIn({ theme, onToggleTheme, onSignedIn }: Props) {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-between px-5 py-6">
       <header className="flex items-center justify-between border-b border-rule pb-4">
-        <span className="text-lg font-bold tracking-tight text-ink">DoneFlow</span>
+        <div className="flex items-center gap-3">
+          {onBackToWelcome && (
+            <button
+              type="button"
+              onClick={onBackToWelcome}
+              aria-label="Back to welcome page"
+              className="inline-flex min-h-[44px] items-center gap-1.5 border border-rule bg-surface px-2.5 text-xs font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink"
+            >
+              <IconArrowLeft className="h-4 w-4" />
+              <span>Welcome</span>
+            </button>
+          )}
+          <span className="text-lg font-bold tracking-tight text-ink">DoneFlow</span>
+        </div>
         <button
           type="button"
           onClick={onToggleTheme}

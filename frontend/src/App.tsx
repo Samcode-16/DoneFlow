@@ -4,6 +4,7 @@ import ApprovalsView from "./components/ApprovalsView";
 import Composer from "./components/Composer";
 import ConversationThread from "./components/ConversationThread";
 import { IconMoon, IconSun } from "./components/Icons";
+import LandingPage from "./components/LandingPage";
 import LanguagePicker from "./components/LanguagePicker";
 import SignIn from "./components/SignIn";
 import TasksView from "./components/TasksView";
@@ -86,6 +87,7 @@ function initialSpeechLanguage(): LanguagePreference {
 
 export default function App() {
   const [token, setToken] = useState(() => sessionStorage.getItem("token") ?? "");
+  const [authView, setAuthView] = useState<"welcome" | "signin">("welcome");
   const [theme, setTheme] = useState<ThemeMode>(initialTheme);
   const [speechLanguage, setSpeechLanguage] = useState<LanguagePreference>(initialSpeechLanguage);
   const [tab, setTab] = useState<TabId>("today");
@@ -139,6 +141,7 @@ export default function App() {
     audioCacheRef.current.clear();
     sessionStorage.removeItem("token");
     setToken("");
+    setAuthView("welcome");
     setTasks([]);
     setMeetings([]);
     setCalendarRuns([]);
@@ -373,7 +376,29 @@ export default function App() {
   }
 
   if (!token) {
-    return <SignIn theme={theme} onToggleTheme={toggleTheme} onSignedIn={handleSignedIn} />;
+    if (authView === "welcome") {
+      return (
+        <LandingPage
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onOpenSignIn={() => {
+            setAuthView("signin");
+            window.scrollTo({ top: 0, behavior: "auto" });
+          }}
+        />
+      );
+    }
+    return (
+      <SignIn
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onSignedIn={handleSignedIn}
+        onBackToWelcome={() => {
+          setAuthView("welcome");
+          window.scrollTo({ top: 0, behavior: "auto" });
+        }}
+      />
+    );
   }
 
   const { weekday, dayMonth } = formatHeaderDate();

@@ -156,9 +156,271 @@
   animation: record-ring 1s ease-in-out infinite;
 }
 
+/* Landing page editorial motion — subtle, flat, tactile desk movement */
+@keyframes df-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes df-float-tilt {
+  0%, 100% {
+    transform: translateY(0px) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(-8px) rotate(1deg);
+  }
+}
+
+@keyframes df-float-tilt-alt {
+  0%, 100% {
+    transform: translateY(0px) rotate(2deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(-1.5deg);
+  }
+}
+
+@keyframes df-steam {
+  0% {
+    transform: translateY(4px);
+    opacity: 0;
+  }
+  40% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translateY(-12px);
+    opacity: 0;
+  }
+}
+
+@keyframes df-wave {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes df-plane {
+  0%, 100% {
+    transform: translate(0px, 0px) rotate(-4deg);
+  }
+  50% {
+    transform: translate(8px, -7px) rotate(3deg);
+  }
+}
+
+@keyframes df-pencil {
+  0%, 100% {
+    transform: translate(0px, 0px) rotate(-2deg);
+  }
+  25% {
+    transform: translate(6px, -2px) rotate(1deg);
+  }
+  50% {
+    transform: translate(11px, 0px) rotate(-1deg);
+  }
+  75% {
+    transform: translate(5px, 2px) rotate(2deg);
+  }
+}
+
+@keyframes df-stamp-bob {
+  0%, 62%, 100% {
+    transform: translateY(0px) rotate(-6deg);
+  }
+  74% {
+    transform: translateY(6px) rotate(-2deg);
+  }
+  84% {
+    transform: translateY(-2px) rotate(-6deg);
+  }
+}
+
+@keyframes df-slip-peek {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(6px);
+  }
+}
+
+@keyframes df-tick {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes df-bell {
+  0%, 70%, 100% {
+    transform: rotate(0deg);
+  }
+  76% {
+    transform: rotate(-10deg);
+  }
+  82% {
+    transform: rotate(10deg);
+  }
+  88% {
+    transform: rotate(-6deg);
+  }
+  94% {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes df-marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes df-fade-up {
+  0% {
+    opacity: 0.72;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0px);
+  }
+}
+
+@keyframes df-pulse-ring {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+}
+
+.df-float {
+  animation: df-float 4.2s ease-in-out infinite;
+}
+
+.df-float-slow {
+  animation: df-float 5.6s ease-in-out infinite;
+}
+
+.df-float-tilt {
+  animation: df-float-tilt 5.2s ease-in-out infinite;
+}
+
+.df-float-tilt-alt {
+  animation: df-float-tilt-alt 4.6s ease-in-out infinite;
+}
+
+.df-steam-1 {
+  animation: df-steam 2.8s ease-out infinite;
+}
+
+.df-steam-2 {
+  animation: df-steam 2.8s ease-out 0.9s infinite;
+}
+
+.df-steam-3 {
+  animation: df-steam 2.8s ease-out 1.8s infinite;
+}
+
+.df-wave-bar {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: df-wave 1.15s ease-in-out infinite;
+}
+
+.df-plane {
+  animation: df-plane 3.8s ease-in-out infinite;
+}
+
+.df-pencil {
+  transform-box: fill-box;
+  transform-origin: bottom left;
+  animation: df-pencil 3.4s ease-in-out infinite;
+}
+
+.df-stamp-bob {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: df-stamp-bob 3.6s ease-in-out infinite;
+}
+
+.df-slip-peek {
+  animation: df-slip-peek 3.2s ease-in-out infinite;
+}
+
+.df-tick {
+  transform-origin: 0px 0px;
+  animation: df-tick 20s linear infinite;
+}
+
+.df-tick-fast {
+  transform-origin: 0px 0px;
+  animation: df-tick 6s linear infinite;
+}
+
+.df-bell {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: df-bell 4s ease-in-out infinite;
+}
+
+.df-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: df-pulse-ring 2s ease-out infinite;
+}
+
+.df-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: df-marquee 30s linear infinite;
+}
+
+.df-marquee:hover .df-marquee-track {
+  animation-play-state: paused;
+}
+
+.df-fade-up {
+  animation: df-fade-up 220ms ease-out both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .done-stamp,
-  .recording-pulse {
+  .recording-pulse,
+  .df-float,
+  .df-float-slow,
+  .df-float-tilt,
+  .df-float-tilt-alt,
+  .df-steam-1,
+  .df-steam-2,
+  .df-steam-3,
+  .df-wave-bar,
+  .df-plane,
+  .df-pencil,
+  .df-stamp-bob,
+  .df-slip-peek,
+  .df-tick,
+  .df-tick-fast,
+  .df-bell,
+  .df-pulse-ring,
+  .df-marquee-track,
+  .df-fade-up {
     animation: none;
   }
 }

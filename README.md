@@ -21,18 +21,141 @@ Most productivity assistants either force you into rigid English forms or act au
 
 ## Architecture
 
-```text
-React 19 + TypeScript + Vite + Tailwind v4 (PWA, Vercel)
-        │  /api/* proxy (same-origin)
-        ▼
-FastAPI Backend (Render / local uvicorn)
-   ├── Sarvam AI
-   │     ├── Sarvam 105B             ── reasoning & tool calling (/api/chat)
-   │     ├── Saaras                  ── speech-to-text (/api/voice)
-   │     ├── Mayura / Translate      ── formal English email drafts (/api/email/drafts)
-   │     └── Bulbul (env-configured) ── spoken replies & daily brief (/api/speech)
-   ├── Supabase (Auth + Postgres with Row-Level Security)
-   └── Google OAuth (Calendar events & Gmail drafts, Fernet-encrypted tokens)
+```mermaid
+flowchart TD
+  node_user(("User<br/>(11 Indian languages)"))
+
+  subgraph group_frontend["Frontend — React 19 + TypeScript + Tailwind v4 (PWA · Vercel)"]
+    node_welcome["Welcome & Demo<br/>[LandingPage.tsx]"]
+    node_signin["Auth Screen<br/>[SignIn.tsx]"]
+    node_desk["Adaptive Desk<br/>[App.tsx · Today/Tasks/Approvals/Activity]"]
+    node_slips["Tear-off Approval Slips<br/>[TearOffSlip.tsx · ApprovalSlips.tsx]"]
+    node_voice_ui["Voice, Chat & Brief<br/>[Composer.tsx · BriefPanel.tsx · ListenButton.tsx]"]
+  end
+
+  subgraph group_api["Backend API — FastAPI (Render · same-origin /api/* proxy)"]
+    node_main["App & Chat Entry<br/>[main.py · /api/health, /api/chat]"]
+    node_auth["JWT Auth<br/>[auth.py]"]
+    node_tasks_api["Task Routes<br/>[tasks_read.py · tasks_write.py]"]
+    node_cal_api["Calendar Routes<br/>[calendar.py]"]
+    node_email_api["Email Draft Routes<br/>[email.py]"]
+    node_voice_api["Voice STT Route<br/>[voice.py · /api/voice]"]
+    node_activity_api["Activity & Speech Routes<br/>[activity.py · /api/activity, /api/speech]"]
+  end
+
+  subgraph group_agent["Agent & Safety Layer"]
+    node_agent["Tool-calling Agent<br/>[agent.py]"]
+    node_actions["Action Executor<br/>[actions.py]"]
+    node_approvals["Approval Guard<br/>[approvals.py]"]
+    node_localize["Script Localization<br/>[localize.py]"]
+  end
+
+  subgraph group_integrations["Integrations & State"]
+    node_sarvam["Sarvam Client<br/>[sarvam.py · 105B + Saaras]"]
+    node_translate["Translation<br/>[translate.py · Mayura]"]
+    node_tts["Text-to-Speech<br/>[tts.py · Bulbul]"]
+    node_google_auth["Google OAuth<br/>[google_auth.py · Fernet]"]
+    node_gmail_int["Gmail Client<br/>[gmail.py]"]
+    node_supabase_db["Supabase Client<br/>[supabase.py · RLS]"]
+  end
+
+  subgraph group_external["External Services"]
+    node_ext_sarvam{{"Sarvam AI API"}}
+    node_ext_supabase{{"Supabase Auth & Postgres"}}
+    node_ext_calendar{{"Google Calendar API"}}
+    node_ext_gmail{{"Gmail API"}}
+  end
+
+  %% User to Frontend
+  node_user -->|"Explores welcome & slip demo"| node_welcome
+  node_welcome -->|"Signs in"| node_signin
+  node_signin -->|"Opens desk"| node_desk
+  node_user -->|"Speaks or types"| node_voice_ui
+  node_user -->|"Swipes / approves slips"| node_slips
+
+  %% Frontend to Backend (/api/*)
+  node_signin -.->|"Bearer JWT"| node_ext_supabase
+  node_desk -->|"Tasks & activity"| node_tasks_api
+  node_desk -->|"Activity ledger"| node_activity_api
+  node_slips -->|"Approve / reject"| node_cal_api
+  node_slips -->|"Approve & send draft"| node_email_api
+  node_voice_ui -->|"Chat prompt"| node_main
+  node_voice_ui -->|"Audio (max 29s)"| node_voice_api
+  node_voice_ui -->|"Brief / reply audio"| node_activity_api
+
+  %% Auth check across protected API routes
+  node_main -->|"Verifies token"| node_auth
+  node_auth -->|"Validates JWT"| node_ext_supabase
+
+  %% Request handling & Agent orchestration
+  node_main -->|"Loads tasks & meetings"| node_tasks_api
+  node_main -->|"Loads upcoming events"| node_cal_api
+  node_main -->|"Runs reasoning"| node_agent
+  node_main -->|"Saves proposed events"| node_cal_api
+  node_main -->|"Executes task actions"| node_actions
+  node_main -->|"Localizes reply"| node_localize
+
+  node_agent -->|"Calls Sarvam 105B"| node_sarvam
+  node_actions -->|"Updates / completes / confirm-delete"| node_tasks_api
+  node_voice_api -->|"Transcribes audio (Saaras)"| node_sarvam
+  node_activity_api -->|"Synthesizes WAV"| node_tts
+  node_email_api -->|"Optional EN translation"| node_translate
+  node_email_api -->|"Idempotent state transitions"| node_approvals
+  node_email_api -->|"Drafts & approved send"| node_gmail_int
+  node_email_api -->|"Refreshes OAuth token"| node_google_auth
+  node_cal_api -->|"Refreshes OAuth token"| node_google_auth
+
+  %% External connections
+  node_sarvam --> node_ext_sarvam
+  node_translate --> node_ext_sarvam
+  node_tts --> node_ext_sarvam
+  node_gmail_int --> node_ext_gmail
+  node_cal_api -->|"Creates / lists events"| node_ext_calendar
+  node_google_auth -->|"Encrypted tokens"| node_supabase_db
+  node_tasks_api --> node_supabase_db
+  node_activity_api --> node_supabase_db
+  node_approvals --> node_supabase_db
+  node_cal_api --> node_supabase_db
+  node_supabase_db -->|"User-scoped RLS"| node_ext_supabase
+
+  %% Clickable source links
+  click node_welcome "https://github.com/samcode-16/doneflow/blob/main/frontend/src/components/LandingPage.tsx"
+  click node_signin "https://github.com/samcode-16/doneflow/blob/main/frontend/src/components/SignIn.tsx"
+  click node_desk "https://github.com/samcode-16/doneflow/blob/main/frontend/src/App.tsx"
+  click node_slips "https://github.com/samcode-16/doneflow/blob/main/frontend/src/components/TearOffSlip.tsx"
+  click node_voice_ui "https://github.com/samcode-16/doneflow/blob/main/frontend/src/components/Composer.tsx"
+  click node_main "https://github.com/samcode-16/doneflow/blob/main/backend/app/main.py"
+  click node_auth "https://github.com/samcode-16/doneflow/blob/main/backend/app/api/auth.py"
+  click node_tasks_api "https://github.com/samcode-16/doneflow/blob/main/backend/app/api/tasks_read.py"
+  click node_cal_api "https://github.com/samcode-16/doneflow/blob/main/backend/app/api/calendar.py"
+  click node_email_api "https://github.com/samcode-16/doneflow/blob/main/backend/app/api/email.py"
+  click node_voice_api "https://github.com/samcode-16/doneflow/blob/main/backend/app/api/voice.py"
+  click node_activity_api "https://github.com/samcode-16/doneflow/blob/main/backend/app/api/activity.py"
+  click node_agent "https://github.com/samcode-16/doneflow/blob/main/backend/app/agents/agent.py"
+  click node_actions "https://github.com/samcode-16/doneflow/blob/main/backend/app/agents/actions.py"
+  click node_approvals "https://github.com/samcode-16/doneflow/blob/main/backend/app/services/approvals.py"
+  click node_localize "https://github.com/samcode-16/doneflow/blob/main/backend/app/services/localize.py"
+  click node_sarvam "https://github.com/samcode-16/doneflow/blob/main/backend/app/integrations/sarvam.py"
+  click node_translate "https://github.com/samcode-16/doneflow/blob/main/backend/app/integrations/translate.py"
+  click node_tts "https://github.com/samcode-16/doneflow/blob/main/backend/app/integrations/tts.py"
+  click node_google_auth "https://github.com/samcode-16/doneflow/blob/main/backend/app/integrations/google_auth.py"
+  click node_gmail_int "https://github.com/samcode-16/doneflow/blob/main/backend/app/integrations/gmail.py"
+  click node_supabase_db "https://github.com/samcode-16/doneflow/blob/main/backend/app/database/supabase.py"
+
+  %% DoneFlow warm-paper & marigold palette
+  classDef dfFrontend fill:#FCF9F2,stroke:#1D1A15,stroke-width:1.5px,color:#1D1A15
+  classDef dfApi fill:#F5E6CD,stroke:#C97B12,stroke-width:1.5px,color:#1D1A15
+  classDef dfAgent fill:#ECE4D5,stroke:#8C4E00,stroke-width:1.5px,color:#1D1A15
+  classDef dfIntegration fill:#F2E2DE,stroke:#8C2F23,stroke-width:1.5px,color:#1D1A15
+  classDef dfExternal fill:#1D1A15,stroke:#E09124,stroke-width:2px,color:#F6F1E7
+  classDef dfUser fill:#E09124,stroke:#1D1A15,stroke-width:2px,color:#1B160F
+
+  class node_user dfUser
+  class node_welcome,node_signin,node_desk,node_slips,node_voice_ui dfFrontend
+  class node_main,node_auth,node_tasks_api,node_cal_api,node_email_api,node_voice_api,node_activity_api dfApi
+  class node_agent,node_actions,node_approvals,node_localize dfAgent
+  class node_sarvam,node_translate,node_tts,node_google_auth,node_gmail_int,node_supabase_db dfIntegration
+  class node_ext_sarvam,node_ext_supabase,node_ext_calendar,node_ext_gmail dfExternal
 ```
 
 ---
@@ -175,3 +298,4 @@ cd frontend && npm run build
 # Backend unit tests
 cd backend && pytest
 ```
+
