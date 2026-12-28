@@ -49,6 +49,8 @@ async def reject(run_id: UUID, user: User = Depends(current_user)):
 async def approve(run_id: UUID, event: Event, user: User = Depends(current_user)):
     google = await get_access_token(user.id)
     start = event.start if event.start.tzinfo else event.start.replace(tzinfo=IST)
+    if start <= datetime.now(IST):
+        raise HTTPException(422, "That time has already passed. Pick a later time")
     if event.event_id and not await supabase.query("GET", "calendar_events", user.token,
                                                    params={"google_id": f"eq.{event.event_id}"}):
         raise HTTPException(404, "That meeting was not created through DoneFlow")
