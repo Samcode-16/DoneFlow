@@ -1,8 +1,10 @@
 import {
   describeActivity,
+  formatDateTimeIST,
   formatRelativeTime,
   humanStatus,
   humanToolName,
+  parseDateTimeIST,
 } from "../lib/format";
 import type { ActivityRun } from "../lib/types";
 import { IconRefresh } from "./Icons";
@@ -15,20 +17,27 @@ type Props = {
 };
 
 export default function ActivityView({ items, loading, error, onRefresh }: Props) {
+  const ordered = [...items].sort((a, b) => {
+    const ta = parseDateTimeIST(a.created_at)?.getTime() ?? 0;
+    const tb = parseDateTimeIST(b.created_at)?.getTime() ?? 0;
+    return tb - ta;
+  });
+
   return (
     <section aria-label="Activity" className="space-y-4 pb-8">
-      <div className="flex items-center justify-between border-b border-rule pb-3">
+      <div className="flex items-center justify-between gap-2 border-b border-rule pb-3">
         <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">
-          Recent actions ({items.length})
+          Recent actions ({ordered.length})
         </h2>
         <button
           type="button"
           onClick={onRefresh}
-          aria-label="Refresh activity"
-          className="inline-flex min-h-[44px] items-center gap-1.5 px-2 text-xs font-medium text-ink-soft hover:text-ink"
+          disabled={loading}
+          aria-label={loading ? "Refreshing activity" : "Refresh activity"}
+          className="inline-flex min-h-[44px] items-center gap-1.5 border border-rule bg-surface px-3 text-xs font-semibold text-ink-soft transition-colors hover:border-ink hover:text-ink disabled:opacity-50"
         >
-          <IconRefresh className="h-3.5 w-3.5" />
-          Refresh
+          <IconRefresh className="h-3.5 w-3.5 shrink-0" />
+          <span>{loading ? "Refreshing…" : "Refresh"}</span>
         </button>
       </div>
 
@@ -48,22 +57,26 @@ export default function ActivityView({ items, loading, error, onRefresh }: Props
         </div>
       )}
 
-      {loading && items.length === 0 ? (
-        <div className="space-y-3 py-4">
+      {loading && ordered.length === 0 ? (
+        <div aria-label="Loading activity" className="space-y-3 py-4">
           {[1, 2, 3, 4].map((n) => (
             <div key={n} className="h-14 border-b border-rule bg-surface-muted" />
           ))}
         </div>
-      ) : items.length === 0 ? (
+      ) : !error && ordered.length === 0 ? (
         <div className="border-y border-rule py-10">
           <p className="text-base font-semibold text-ink">No activity logged yet.</p>
           <p className="mt-1 text-sm text-ink-soft">
-            Approved, rejected, and completed actions appear here as a permanent record.
+            Approved, rejected, and completed actions appear here newest first.
           </p>
         </div>
-      ) : (
+      ) : ordered.length > 0 ? (
         <ol className="divide-y divide-rule border-b border-rule">
-          {items.map((run) => {
+          {ordered.map((run) => {
+            const summary = describeActivity(run);
+            const resultNote = run.result && run.result !== summary ? run.result : "";
+            const fullTime = formatDateTimeIST(run.created_at);
+            const relativeTime = formatRelativeTime(run.created_at);
             const badgeStyle =
               run.status === "completed" || run.status === "sent"
                 ? "border-stamp-ink bg-stamp-bg text-stamp-ink"
@@ -86,17 +99,25 @@ export default function ActivityView({ items, loading, error, onRefresh }: Props
                   </span>
                 </div>
                 <p className="break-words text-sm font-medium leading-snug text-ink">
-                  {describeActivity(run)}
+                  {summary}
                 </p>
                 <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs text-ink-faint">
-                  <span className="break-words">{run.result || ""}</span>
-                  <span className="shrink-0">{formatRelativeTime(run.created_at)}</span>
+                  <span className="break-words">{resultNote}</span>
+                  {run.created_at && (
+                    <time
+                      dateTime={run.created_at}
+                      title={fullTime}
+                      className="shrink-0"
+                    >
+                      {relativeTime || fullTime}
+                    </time>
+                  )}
                 </div>
               </li>
             );
           })}
         </ol>
-      )}
+      ) : null}
     </section>
   );
 }
