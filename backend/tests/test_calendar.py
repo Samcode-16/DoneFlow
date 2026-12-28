@@ -5,7 +5,7 @@ from app.api.auth import User, current_user
 from app.main import app
 
 RUN = "11111111-1111-1111-1111-111111111111"
-EVENT = {"title": "Review", "start": "2026-12-28T11:00", "minutes": 30}
+EVENT = {"title": "Review", "start": "2027-06-01T11:00", "minutes": 30}
 
 @pytest.fixture
 def fake(monkeypatch):

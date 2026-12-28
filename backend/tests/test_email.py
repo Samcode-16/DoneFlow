@@ -184,7 +184,8 @@ def test_translate_mock_uses_sarvam_enabled(monkeypatch):
     assert asyncio.run(translate.to_english("Namaste")) == "Namaste"
 
 
-def test_missing_google_auth_returns_503():
+def test_missing_google_auth_returns_503(monkeypatch):
+    monkeypatch.delenv("SUPABASE_SECRET_KEY", raising=False)
     app.dependency_overrides[current_user] = lambda: User("u", "t")
     try:
         r = TestClient(app).post(f"/api/email/drafts/{DRAFT_ID}/approve-and-send")
