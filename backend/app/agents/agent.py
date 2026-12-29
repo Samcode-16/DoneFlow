@@ -105,6 +105,13 @@ def language_rule(text: str) -> str:
     return (f"\nThe latest message is in {name}. Write your whole reply in {name}, "
             "whatever language earlier messages or saved tasks use.")
 
+# Words that mean the user wanted something scheduled (English, Hindi, Kannada, Telugu).
+SCHEDULE_WORDS = re.compile(r"remind|schedul|meeting|रिमाइंड|याद दिला|मीटिंग|ನೆನಪಿಸ|ರಿಮೈಂಡ|ಮೀಟಿಂಗ್|ಸಭೆ|రిమైండ|గుర్తు చేయ|మీటింగ్|సమావేశ", re.I)
+NOTHING_DONE = {"hi": "ध्यान दें: अभी कुछ भी शेड्यूल या सेव नहीं हुआ है।",
+                "kn": "ಗಮನಿಸಿ: ಇನ್ನೂ ಏನನ್ನೂ ನಿಗದಿಪಡಿಸಿಲ್ಲ ಅಥವಾ ಉಳಿಸಿಲ್ಲ.",
+                "te": "గమనిక: ఇంకా ఏదీ షెడ్యూల్ చేయలేదు లేదా సేవ్ చేయలేదు.",
+                "en": "Note: nothing has been scheduled or saved yet. To schedule it, say: schedule a meeting, with the date and time."}
+
 def date_conflict(text: str, today: dt.date) -> str | None:
     """Catches "tomorrow, 30th" when tomorrow is another date."""
     match = re.search(r"\b(today|tomorrow)\b[\s,]*(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b", text, re.I)
@@ -158,6 +165,9 @@ async def run(text: str, history: list | None = None, pending: list | None = Non
         lines += [f"- {t.title} (due: {t.due_date or 'not set'}, {t.priority})" for t in tasks]
     if rejected:
         lines.append(f"{rejected} item(s) could not be read. Please rephrase.")
+    # The model can claim success without calling a tool, so the app states the truth.
+    if lines and not (events or tasks or wanted) and SCHEDULE_WORDS.search(text):
+        lines.append(NOTHING_DONE.get(detect_language(text)[:2], NOTHING_DONE["en"]))
     if not lines and not wanted:
         raise sarvam.SarvamError("The AI returned nothing usable")
     mock = not sarvam.is_live()
