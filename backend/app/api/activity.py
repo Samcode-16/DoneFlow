@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
+from app.services.quota import limited_user
 from app.api.auth import User, current_user
 from app.database import supabase
 from app.integrations import tts
@@ -18,7 +19,7 @@ async def activity(user: User = Depends(current_user)):
 
 
 @router.post("/speech")
-async def speech(request: Speech, user: User = Depends(current_user)):
+async def speech(request: Speech, user: User = Depends(limited_user)):
     try:
         return {"audio": await tts.speak(request.text, request.language)}
     except tts.TTSError as error:

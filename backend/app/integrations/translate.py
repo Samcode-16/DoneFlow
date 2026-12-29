@@ -1,7 +1,11 @@
 """Sarvam Translate: write in your own language, send the email in English."""
+import logging
 import os
+import time
 import httpx
 from app.integrations import sarvam
+
+log = logging.getLogger("uvicorn.error")
 
 
 async def to_english(text: str) -> str:
@@ -10,6 +14,8 @@ async def to_english(text: str) -> str:
     api_key = os.getenv("SARVAM_API_KEY", "").strip()
     if not api_key:
         raise sarvam.SarvamError("Translation service is not configured", status=503)
+    sarvam.claim_live_call()
+    start = time.perf_counter()
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             response = await client.post(
@@ -24,6 +30,9 @@ async def to_english(text: str) -> str:
                 },
             )
             response.raise_for_status()
-        return response.json()["translated_text"]
+        translated = response.json()["translated_text"]
     except (httpx.HTTPError, KeyError, ValueError) as error:
+        log.warning("sarvam translate failed: %s", type(error).__name__)
         raise sarvam.SarvamError("Translation failed") from error
+    log.info("sarvam translate %.1fs chars=%d", time.perf_counter() - start, len(text))
+    return translated

@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from app.agents import agent
 from app.api import activity, email, tasks_read, tasks_write, voice, calendar
 from app.agents import actions
+from app.services.quota import limited_user
 from app.api.auth import User, current_user
 from app.database import supabase
 from app.services.localize import localize
@@ -53,7 +54,7 @@ def health():
 
 
 @app.post("/api/chat")
-async def chat(body: ChatIn, user: User = Depends(current_user)):
+async def chat(body: ChatIn, user: User = Depends(limited_user)):
     # Login is required, so strangers cannot spend credits.
     try:
         rows = await tasks_read.list_tasks(user)

@@ -1,12 +1,13 @@
 import asyncio
 import base64
+import sys
 import httpx
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from app.api import email
 from app.api.auth import User, current_user
-from app.integrations import gmail, translate
+from app.integrations import gmail, sarvam, translate
 from app.main import app
 
 DRAFT_ID = "00000000-0000-0000-0000-000000000000"
@@ -185,7 +186,11 @@ def test_translate_mock_uses_sarvam_enabled(monkeypatch):
 
 
 def test_missing_google_auth_returns_503(monkeypatch):
+<<<<<<< HEAD
+    monkeypatch.setitem(sys.modules, "app.integrations.google_auth", None)
+=======
     monkeypatch.delenv("SUPABASE_SECRET_KEY", raising=False)
+>>>>>>> origin/main
     app.dependency_overrides[current_user] = lambda: User("u", "t")
     try:
         r = TestClient(app).post(f"/api/email/drafts/{DRAFT_ID}/approve-and-send")
@@ -273,6 +278,8 @@ def test_rejected_draft_cannot_be_sent(client, monkeypatch):
 def test_create_translated_draft_saves_and_sends_english_to_gmail(client, monkeypatch):
     monkeypatch.setenv("SARVAM_ENABLED", "true")
     monkeypatch.setenv("SARVAM_API_KEY", "test-key")
+    monkeypatch.setenv("MAX_LIVE_CALLS", "50")
+    monkeypatch.setattr(sarvam, "live_calls", 0)
     captured = {}
 
     class FakeResponse:
@@ -324,3 +331,4 @@ def test_create_translated_draft_saves_and_sends_english_to_gmail(client, monkey
     assert captured["translate_json"]["target_language_code"] == "en-IN"
     assert captured["gmail_body"] == "Hello, please send the report tomorrow."
     assert captured["db_json"]["body"] == "Hello, please send the report tomorrow."
+    assert sarvam.live_calls == 1

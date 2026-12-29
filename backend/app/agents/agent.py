@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app.agents import actions
 from app.api.calendar import Event
 from app.integrations import sarvam
+from app.services.localize import detect_language
 
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 
@@ -66,8 +67,9 @@ def memory_prompt(pending: list) -> str:
             + json.dumps(rows, ensure_ascii=False))
 
 def language_rule(text: str) -> str:
-    name = ("Kannada" if re.search(r"[\u0C80-\u0CFF]", text)
-            else "Hindi" if re.search(r"[\u0900-\u097F]", text) else "English")
+    names = {"en": "English", "hi": "Hindi", "mr": "Marathi", "bn": "Bengali", "pa": "Punjabi",
+             "gu": "Gujarati", "od": "Odia", "ta": "Tamil", "te": "Telugu", "kn": "Kannada", "ml": "Malayalam"}
+    name = names.get(detect_language(text)[:2], "English")
     return (f"\nThe latest message is in {name}. Write your whole reply in {name}, "
             "whatever language earlier messages or saved tasks use.")
 
@@ -112,13 +114,13 @@ async def run(text: str, history: list | None = None, pending: list | None = Non
             bad += 1
     tasks, rejected = parse_tasks(others)
     rejected += bad
-    lines = [f"Meeting to approve: {e['title']} at {dt.datetime.fromisoformat(e['start']):%d %b, %I:%M %p}"
+    content = (message.get("content") or "").strip()
+    lines = [content] if content else []
+    lines += [f"Meeting to approve: {e['title']} at {dt.datetime.fromisoformat(e['start']):%d %b, %I:%M %p}"
              for e in events]
     if tasks:
         lines.append("Proposed tasks (not saved yet):")
         lines += [f"- {t.title} (due: {t.due_date or 'not set'}, {t.priority})" for t in tasks]
-    elif message.get("content") and not events and not wanted:
-        lines.append(message["content"])
     if rejected:
         lines.append(f"{rejected} item(s) could not be read. Please rephrase.")
     if not lines and not wanted:
