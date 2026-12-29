@@ -28,8 +28,9 @@ async def current_user(authorization: str = Header(default="")) -> User:
             )
     except httpx.HTTPError:
         raise HTTPException(503, "Authentication service is unavailable")
-    if response.status_code != 200:
-        raise HTTPException(401, "Session expired, please log in again")
+        if response.status_code != 200:
+            print("AUTH FAIL", response.status_code, response.text[:200], supabase_url, flush=True)
+            raise HTTPException(401, "Session expired, please log in again")
     try:
         user_id = response.json()["id"]
     except (ValueError, KeyError, TypeError):
