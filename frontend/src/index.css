@@ -20,12 +20,12 @@
   --danger-rule: #C79A92;
   --stamp-ink: #1D1A15;
   --stamp-bg: #EDE6D8;
-  --prio-high: #B33A2B;
-  --prio-high-tint: #F6DDD8;
-  --prio-med: #C97B12;
-  --prio-med-tint: #F5E6CD;
-  --prio-low: #3F7A52;
-  --prio-low-tint: #DDECE1;
+  --prio-high: #D92D20;
+  --prio-high-tint: #FEE4E2;
+  --prio-med: #CA8A04;
+  --prio-med-tint: #FEF3C7;
+  --prio-low: #16A34A;
+  --prio-low-tint: #DCFCE7;
   --focus: #8C4E00;
 }
 
@@ -49,12 +49,12 @@
   --danger-rule: #78443C;
   --stamp-ink: #F2ECE0;
   --stamp-bg: #2A251E;
-  --prio-high: #E87464;
-  --prio-high-tint: #3A1F1B;
-  --prio-med: #E69B32;
-  --prio-med-tint: #332613;
-  --prio-low: #6DB383;
-  --prio-low-tint: #1A2E21;
+  --prio-high: #FF5C5C;
+  --prio-high-tint: #521A1A;
+  --prio-med: #FACC15;
+  --prio-med-tint: #4A3B08;
+  --prio-low: #34D399;
+  --prio-low-tint: #104231;
   --focus: #F2B454;
 }
 

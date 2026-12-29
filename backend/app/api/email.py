@@ -1,6 +1,8 @@
+import os
+import re
 from uuid import UUID
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field, field_validator
 from app.api.auth import User, current_user
 from app.database import supabase
@@ -8,6 +10,29 @@ from app.integrations import gmail, sarvam, translate
 from app.services import approvals
 
 router = APIRouter(prefix="/api/email", tags=["email"])
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024  # 10 MB total per draft
+ALLOWED_ATTACHMENT_TYPES = frozenset({
+    "application/pdf",
+    "image/png",
+    "image/jpeg",
+    "text/plain",
+    "text/csv",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+})
+_UNSAFE_NAME_RE = re.compile(r'[\r\n"\\/:*?<>|]+')
+
+
+def _safe_filename(name: str) -> str:
+    base = os.path.basename((name or "").replace("\\", "/")).strip()
+    cleaned = _UNSAFE_NAME_RE.sub("_", base).strip(" ._")
+    return cleaned[:120] or "attachment"
+
+
+def _format_attachments(items: list[gmail.Attachment]) -> list[dict]:
+    return [
+        {"filename": fn, "mime_type": mt, "size": len(data)}
+        for fn, mt, data in items
+    ]
 
 
 class Draft(BaseModel):
@@ -74,7 +99,17 @@ async def translate_existing_draft(draft_id: UUID | str, user: User, google: str
     except sarvam.SarvamError as error:
         raise HTTPException(error.status, str(error))
     try:
-        await gmail.update_draft(google, d["gmail_id"], d["recipient"], subject, body)
+        existing_attachments = await gmail.get_draft_attachments(google, d["gmail_id"])
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 404:
+            existing_attachments = []
+        else:
+            status = 502 if error.response.status_code >= 500 else error.response.status_code
+            raise HTTPException(status, "Could not read draft attachments")
+    except httpx.HTTPError:
+        raise HTTPException(503, "Gmail is temporarily unavailable")
+    try:
+        await gmail.update_draft(google, d["gmail_id"], d["recipient"], subject, body, existing_attachments)
     except httpx.HTTPStatusError as error:
         status = 502 if error.response.status_code >= 500 else error.response.status_code
         raise HTTPException(status, "Gmail rejected the updated draft")
@@ -150,6 +185,115 @@ async def send(draft_id: UUID, user: User = Depends(current_user), google: str =
     await supabase.query("PATCH", "email_drafts", user.token, params={"id": f"eq.{draft_id}"}, json={"status": status})
     await approvals.finish_action(user.token, run["id"], completed=(status == "sent"), result=result)
     return {"status": status, "message": result}
+
+
+@router.get("/drafts/{draft_id}/attachments")
+async def list_attachments(draft_id: UUID, user: User = Depends(current_user), google: str = Depends(google_token)):
+    rows = await supabase.query("GET", "email_drafts", user.token, params={"id": f"eq.{draft_id}"})
+    if not rows:
+        raise HTTPException(404, "Draft not found")
+    try:
+        items = await gmail.get_draft_attachments(google, rows[0]["gmail_id"])
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 404:
+            return []
+        status = 502 if error.response.status_code >= 500 else error.response.status_code
+        raise HTTPException(status, "Could not read draft attachments")
+    except httpx.HTTPError:
+        raise HTTPException(503, "Gmail is temporarily unavailable")
+    return _format_attachments(items)
+
+
+@router.post("/drafts/{draft_id}/attachments")
+async def add_attachment(
+    draft_id: UUID,
+    request: Request,
+    filename: str = Query("attachment", max_length=150),
+    user: User = Depends(current_user),
+    google: str = Depends(google_token),
+):
+    rows = await supabase.query(
+        "GET",
+        "email_drafts",
+        user.token,
+        params={"id": f"eq.{draft_id}", "status": "eq.draft"},
+    )
+    if not rows:
+        raise HTTPException(404, "Pending draft not found")
+    mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if mime not in ALLOWED_ATTACHMENT_TYPES:
+        raise HTTPException(415, "Unsupported attachment type. Use PDF, PNG, JPG, TXT, CSV, or DOCX.")
+    content = bytearray()
+    async for chunk in request.stream():
+        content += chunk
+        if len(content) > MAX_ATTACHMENT_BYTES:
+            raise HTTPException(413, "Attachment is too large (max 10 MB).")
+    if not content:
+        raise HTTPException(422, "Attachment file is empty.")
+
+    d = rows[0]
+    clean_name = _safe_filename(filename)
+    try:
+        existing = await gmail.get_draft_attachments(google, d["gmail_id"])
+    except httpx.HTTPStatusError as error:
+        if error.response.status_code == 404:
+            existing = []
+        else:
+            status = 502 if error.response.status_code >= 500 else error.response.status_code
+            raise HTTPException(status, "Could not read draft attachments")
+    except httpx.HTTPError:
+        raise HTTPException(503, "Gmail is temporarily unavailable")
+
+    kept = [(fn, mt, data) for fn, mt, data in existing if fn != clean_name]
+    total_size = sum(len(data) for _, _, data in kept) + len(content)
+    if total_size > MAX_ATTACHMENT_BYTES:
+        raise HTTPException(413, "Total attachments exceed the 10 MB limit.")
+    updated = kept + [(clean_name, mime, bytes(content))]
+    try:
+        await gmail.update_draft(google, d["gmail_id"], d["recipient"], d["subject"], d["body"], updated)
+    except httpx.HTTPStatusError as error:
+        status = 502 if error.response.status_code >= 500 else error.response.status_code
+        raise HTTPException(status, "Gmail rejected the attachment")
+    except httpx.HTTPError:
+        raise HTTPException(503, "Gmail is temporarily unavailable")
+    return _format_attachments(updated)
+
+
+@router.delete("/drafts/{draft_id}/attachments")
+async def remove_attachment(
+    draft_id: UUID,
+    filename: str = Query(..., min_length=1, max_length=150),
+    user: User = Depends(current_user),
+    google: str = Depends(google_token),
+):
+    rows = await supabase.query(
+        "GET",
+        "email_drafts",
+        user.token,
+        params={"id": f"eq.{draft_id}", "status": "eq.draft"},
+    )
+    if not rows:
+        raise HTTPException(404, "Pending draft not found")
+    d = rows[0]
+    try:
+        existing = await gmail.get_draft_attachments(google, d["gmail_id"])
+    except httpx.HTTPStatusError as error:
+        status = 502 if error.response.status_code >= 500 else error.response.status_code
+        raise HTTPException(status, "Could not read draft attachments")
+    except httpx.HTTPError:
+        raise HTTPException(503, "Gmail is temporarily unavailable")
+
+    remaining = [(fn, mt, data) for fn, mt, data in existing if fn != filename]
+    if len(remaining) == len(existing):
+        raise HTTPException(404, "Attachment not found")
+    try:
+        await gmail.update_draft(google, d["gmail_id"], d["recipient"], d["subject"], d["body"], remaining)
+    except httpx.HTTPStatusError as error:
+        status = 502 if error.response.status_code >= 500 else error.response.status_code
+        raise HTTPException(status, "Gmail rejected the updated draft")
+    except httpx.HTTPError:
+        raise HTTPException(503, "Gmail is temporarily unavailable")
+    return _format_attachments(remaining)
 
 
 @router.post("/drafts/{draft_id}/reject")

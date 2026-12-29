@@ -33,6 +33,19 @@ export type CalendarRun = {
   created_at?: string;
 };
 
+export type DraftAttachment = {
+  filename: string;
+  mime_type: string;
+  size: number;
+};
+
+export type ParsedDocument = {
+  filename: string;
+  text: string;
+  truncated?: boolean;
+  mock?: boolean;
+};
+
 export type EmailDraft = {
   id: string;
   gmail_id?: string;
@@ -71,6 +84,7 @@ export type HealthInfo = {
   ok: boolean;
   live: boolean;
   tts_enabled: boolean;
+  doc_ai_enabled?: boolean;
 };
 
 export type TabId = "today" | "tasks" | "approvals" | "activity";

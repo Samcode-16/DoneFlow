@@ -186,11 +186,11 @@ export function minutesLabel(minutes: number): string {
 export function prioritySquareClass(priority?: TaskPriority): string {
   switch (priority) {
     case "high":
-      return "border-2 border-prio-high bg-prio-high-tint text-prio-high hover:bg-prio-high/20";
+      return "border-[3px] border-prio-high bg-prio-high-tint text-prio-high hover:bg-prio-high/35";
     case "low":
-      return "border-2 border-prio-low bg-prio-low-tint text-prio-low hover:bg-prio-low/20";
+      return "border-[3px] border-prio-low bg-prio-low-tint text-prio-low hover:bg-prio-low/35";
     default:
-      return "border-2 border-prio-med bg-prio-med-tint text-prio-med hover:bg-prio-med/20";
+      return "border-[3px] border-prio-med bg-prio-med-tint text-prio-med hover:bg-prio-med/35";
   }
 }
 
@@ -198,4 +198,10 @@ export function priorityLabel(priority?: TaskPriority): string {
   if (priority === "high") return "High priority";
   if (priority === "low") return "Low priority";
   return "Medium priority";
+}
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }

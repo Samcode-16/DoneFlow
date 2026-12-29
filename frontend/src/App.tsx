@@ -24,6 +24,7 @@ import type {
   ChatMessage,
   EmailDraft,
   HealthInfo,
+  ParsedDocument,
   PendingDelete,
   TabId,
   Task,
@@ -310,7 +311,11 @@ export default function App() {
     }
   }
 
-  async function handleSendChat(text: string, fromVoice = false): Promise<void> {
+  async function handleSendChat(
+    text: string,
+    fromVoice = false,
+    document?: ParsedDocument | null
+  ): Promise<void> {
     if (chatBusy) return;
     setChatBusy(true);
     setSpeechNote("");
@@ -319,13 +324,18 @@ export default function App() {
       .slice(-6)
       .map((m) => ({ role: m.role, content: m.content.slice(0, 1900) }));
 
+    const shownContent = document ? `[Attached: ${document.filename}]\n${text}` : text;
     setMessages((prev) => [
       ...prev,
-      { id: makeId(), role: "user", content: text, createdAt: new Date().toISOString() },
+      { id: makeId(), role: "user", content: shownContent, createdAt: new Date().toISOString() },
     ]);
 
     try {
-      const res = await api.sendChat(text, history);
+      const res = await api.sendChat(
+        text,
+        history,
+        document ? { filename: document.filename, text: document.text } : null
+      );
       const id = makeId();
       setMessages((prev) => [
         ...prev,

@@ -219,17 +219,17 @@ export default function TodayView({
               Today’s tasks
             </h2>
             {visibleTasks.length > 0 && (
-              <span aria-hidden="true" className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-faint">
+              <span aria-hidden="true" className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-soft">
                 <span className="inline-flex items-center gap-1">
-                  <span className="inline-block h-2.5 w-2.5 border-2 border-prio-high bg-prio-high-tint" />
+                  <span className="inline-block h-2.5 w-2.5 bg-prio-high" />
                   High
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="inline-block h-2.5 w-2.5 border-2 border-prio-med bg-prio-med-tint" />
+                  <span className="inline-block h-2.5 w-2.5 bg-prio-med" />
                   Med
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <span className="inline-block h-2.5 w-2.5 border-2 border-prio-low bg-prio-low-tint" />
+                  <span className="inline-block h-2.5 w-2.5 bg-prio-low" />
                   Low
                 </span>
               </span>

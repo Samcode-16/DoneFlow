@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from app.agents import agent
-from app.api import activity, email, tasks_read, tasks_write, voice, calendar
+from app.api import activity, calendar, documents, email, tasks_read, tasks_write, voice
 from app.agents import actions
 from app.services.quota import limited_user
 from app.api.auth import User, current_user
@@ -35,6 +35,7 @@ app.include_router(email.router)
 app.include_router(activity.router)
 app.include_router(voice.router)
 app.include_router(calendar.router)
+app.include_router(documents.router)
 app.include_router(google_auth.router)
 
 
@@ -43,14 +44,26 @@ class Turn(BaseModel):
     content: str = Field(max_length=2000)
 
 
+class DocumentIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=150)
+    text: str = Field(min_length=1, max_length=8000)
+
+
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     history: list[Turn] = Field(default_factory=list, max_length=6)
+    document: DocumentIn | None = None
 
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "live": sarvam.is_live(), "live_calls": sarvam.live_calls, "tts_enabled": tts.is_enabled()}
+    return {
+        "ok": True,
+        "live": sarvam.is_live(),
+        "live_calls": sarvam.live_calls,
+        "tts_enabled": tts.is_enabled(),
+        "doc_ai_enabled": sarvam.is_live(),
+    }
 
 
 @app.post("/api/chat")
@@ -62,7 +75,15 @@ async def chat(body: ChatIn, user: User = Depends(limited_user)):
         meetings = [{"event_id": m["google_id"], "title": m["title"], "starts_at": m["starts_at"]}
                     for m in await calendar.upcoming(user)]
         drafts = [d for d in await email.list_drafts(user) if d.get("status") == "draft"]
-        result = await agent.run(body.message, [t.model_dump() for t in body.history], pending, meetings, drafts)
+        doc = body.document.model_dump() if body.document else None
+        result = await agent.run(
+            body.message,
+            [t.model_dump() for t in body.history],
+            pending,
+            meetings,
+            drafts,
+            doc,
+        )
     except sarvam.SarvamError as e:
         raise HTTPException(e.status, str(e))
     # Do not save a task that is already unfinished with the same title and date.

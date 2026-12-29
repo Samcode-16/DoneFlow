@@ -378,12 +378,16 @@ def test_create_draft_without_translation_leaves_subject_and_body_unchanged(clie
 
 def test_translate_existing_draft_updates_gmail_and_db(monkeypatch):
     calls = []
+    sample_att = [("leave.pdf", "application/pdf", b"%PDF-1.4")]
 
     async def fake_translate(text):
         return "Leave\nrequest" if text == "ರಜೆ ಮನವಿ" else "Please grant me leave."
 
-    async def fake_update(google_tok, gmail_id, recipient, subject, body):
-        calls.append(("gmail_update", google_tok, gmail_id, recipient, subject, body))
+    async def fake_get_attachments(google_tok, gmail_id):
+        return sample_att
+
+    async def fake_update(google_tok, gmail_id, recipient, subject, body, attachments=None):
+        calls.append(("gmail_update", google_tok, gmail_id, recipient, subject, body, attachments))
         return gmail_id
 
     async def fake_query(method, table, token, *, params=None, json=None):
@@ -406,13 +410,22 @@ def test_translate_existing_draft_updates_gmail_and_db(monkeypatch):
         }]
 
     monkeypatch.setattr(email.translate, "to_english", fake_translate)
+    monkeypatch.setattr(email.gmail, "get_draft_attachments", fake_get_attachments)
     monkeypatch.setattr(email.gmail, "update_draft", fake_update)
     monkeypatch.setattr(email.supabase, "query", fake_query)
 
     updated = asyncio.run(email.translate_existing_draft(DRAFT_ID, User("u", "t"), "google-tok"))
     assert updated["subject"] == "Leave request"
     assert updated["body"] == "Please grant me leave."
-    assert ("gmail_update", "google-tok", "g-1", "prof@example.com", "Leave request", "Please grant me leave.") in calls
+    assert (
+        "gmail_update",
+        "google-tok",
+        "g-1",
+        "prof@example.com",
+        "Leave request",
+        "Please grant me leave.",
+        sample_att,
+    ) in calls
     assert (
         "db",
         "PATCH",
@@ -425,7 +438,7 @@ def test_translate_existing_draft_updates_gmail_and_db(monkeypatch):
 def test_gmail_update_draft_uses_put(monkeypatch):
     captured = {}
 
-    async def fake_request(method, url, access_token, payload):
+    async def fake_request(method, url, access_token, payload=None, params=None):
         captured.update(method=method, url=url, token=access_token, payload=payload)
         return {"id": "g-99"}
 
@@ -437,3 +450,86 @@ def test_gmail_update_draft_uses_put(monkeypatch):
     assert captured["payload"]["id"] == "g-99"
     raw = base64.urlsafe_b64decode(captured["payload"]["message"]["raw"]).decode()
     assert "Subject: Hello" in raw and "World" in raw
+
+
+def test_gmail_encode_and_extract_attachments():
+    atts = [
+        ("report.pdf", "application/pdf", b"%PDF-1.4 sample"),
+        ("notes.txt", "text/plain", b"Hello notes"),
+    ]
+    encoded = gmail.encode("to@example.com", "With files", "See attached.", atts)
+    raw = base64.urlsafe_b64decode(encoded["raw"])
+    extracted = gmail.extract_attachments(raw)
+    assert extracted == atts
+
+
+def test_gmail_send_draft_preserves_existing_attachments(monkeypatch):
+    atts = [("invite.pdf", "application/pdf", b"%PDF-1.4")]
+    sent = {}
+
+    async def fake_get_attachments(tok, draft_id):
+        assert tok == "tok" and draft_id == "g-1"
+        return atts
+
+    async def fake_post(url, access_token, payload):
+        sent.update(url=url, payload=payload)
+        return {"id": "sent-1"}
+
+    monkeypatch.setattr(gmail, "get_draft_attachments", fake_get_attachments)
+    monkeypatch.setattr(gmail, "post", fake_post)
+    asyncio.run(gmail.send_draft("tok", "g-1", "a@example.com", "Approved Subject", "Approved Body"))
+
+    raw = base64.urlsafe_b64decode(sent["payload"]["message"]["raw"])
+    assert b"Approved Subject" in raw and b"Approved Body" in raw
+    assert gmail.extract_attachments(raw) == atts
+
+
+def test_add_list_and_remove_draft_attachments(client, monkeypatch):
+    store = {"atts": []}
+
+    async def fake_query(method, table, token, *, params=None, json=None):
+        return [{"id": DRAFT_ID, "gmail_id": "g-att", "recipient": "a@example.com", "subject": "Hi", "body": "Body", "status": "draft"}]
+
+    async def fake_get(tok, gmail_id):
+        return list(store["atts"])
+
+    async def fake_update(tok, gmail_id, recipient, subject, body, attachments=None):
+        store["atts"] = list(attachments or [])
+        return gmail_id
+
+    monkeypatch.setattr(email.supabase, "query", fake_query)
+    monkeypatch.setattr(email.gmail, "get_draft_attachments", fake_get)
+    monkeypatch.setattr(email.gmail, "update_draft", fake_update)
+
+    # Reject unsupported type
+    bad_type = client.post(
+        f"/api/email/drafts/{DRAFT_ID}/attachments?filename=bad.exe",
+        content=b"mz",
+        headers={"Content-Type": "application/octet-stream"},
+    )
+    assert bad_type.status_code == 415
+
+    # Reject > 10 MB
+    too_big = client.post(
+        f"/api/email/drafts/{DRAFT_ID}/attachments?filename=huge.pdf",
+        content=b"x" * (email.MAX_ATTACHMENT_BYTES + 1),
+        headers={"Content-Type": "application/pdf"},
+    )
+    assert too_big.status_code == 413
+
+    # Upload valid PDF
+    added = client.post(
+        f"/api/email/drafts/{DRAFT_ID}/attachments?filename=../../notes.pdf",
+        content=b"%PDF-1.4 hello",
+        headers={"Content-Type": "application/pdf"},
+    )
+    assert added.status_code == 200
+    assert added.json() == [{"filename": "notes.pdf", "mime_type": "application/pdf", "size": 14}]
+
+    # List attachments
+    listed = client.get(f"/api/email/drafts/{DRAFT_ID}/attachments")
+    assert listed.status_code == 200 and len(listed.json()) == 1
+
+    # Remove attachment
+    removed = client.delete(f"/api/email/drafts/{DRAFT_ID}/attachments?filename=notes.pdf")
+    assert removed.status_code == 200 and removed.json() == []

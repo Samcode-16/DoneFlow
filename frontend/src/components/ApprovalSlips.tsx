@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { DoneFlowApi } from "../lib/api";
-import { formatDateTimeIST, minutesLabel, toLocalInputValue } from "../lib/format";
-import type { CalendarRun, EmailDraft, PendingDelete, SlipResult } from "../lib/types";
+import { formatDateTimeIST, formatFileSize, minutesLabel, toLocalInputValue } from "../lib/format";
+import type { CalendarRun, DraftAttachment, EmailDraft, PendingDelete, SlipResult } from "../lib/types";
+import { IconFile, IconPaperclip, IconX } from "./Icons";
 import TearOffSlip from "./TearOffSlip";
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const EMAIL_ACCEPT = ".pdf,.png,.jpg,.jpeg,.txt,.csv,.docx";
 
 const STAMP_HOLD_MS = 1400;
 
@@ -167,6 +171,63 @@ export function EmailSlip({ draft, api, onSettled }: EmailSlipProps) {
   const [saving, setSaving] = useState(false);
   const [editError, setEditError] = useState("");
   const [editNote, setEditNote] = useState("");
+  const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
+  const [attachBusy, setAttachBusy] = useState(false);
+  const [attachError, setAttachError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .listDraftAttachments(draft.id)
+      .then((items) => {
+        if (active) setAttachments(items);
+      })
+      .catch(() => {
+        // Keep slip usable even if attachment lookup fails.
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, draft.id]);
+
+  async function handleAttachFile(file: File | undefined) {
+    if (!file || attachBusy) return;
+    if (file.size > MAX_ATTACHMENT_BYTES) {
+      setAttachError("File is too large (max 10 MB).");
+      return;
+    }
+    const total = attachments.reduce((sum, a) => sum + a.size, 0) + file.size;
+    if (total > MAX_ATTACHMENT_BYTES) {
+      setAttachError("Total attachments exceed the 10 MB limit.");
+      return;
+    }
+    setAttachBusy(true);
+    setAttachError("");
+    try {
+      const updated = await api.addDraftAttachment(draft.id, file);
+      setAttachments(updated);
+    } catch (err) {
+      setAttachError((err as Error).message || "Could not attach file.");
+    } finally {
+      setAttachBusy(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  async function handleRemoveAttachment(filename: string) {
+    if (attachBusy) return;
+    setAttachBusy(true);
+    setAttachError("");
+    try {
+      const updated = await api.removeDraftAttachment(draft.id, filename);
+      setAttachments(updated);
+    } catch (err) {
+      setAttachError((err as Error).message || "Could not remove attachment.");
+    } finally {
+      setAttachBusy(false);
+    }
+  }
 
   function openEdit() {
     setRecipient(draft.recipient);
@@ -254,8 +315,8 @@ export function EmailSlip({ draft, api, onSettled }: EmailSlipProps) {
       when={draft.created_at ? formatDateTimeIST(draft.created_at) : "Ready to review"}
       approveLabel="Approve & send"
       rejectLabel="Reject"
-      approveDisabled={editing || saving}
-      rejectDisabled={saving}
+      approveDisabled={editing || saving || attachBusy}
+      rejectDisabled={saving || attachBusy}
       onApprove={handleApprove}
       onReject={handleReject}
     >
@@ -270,13 +331,68 @@ export function EmailSlip({ draft, api, onSettled }: EmailSlipProps) {
                 {draft.body}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={openEdit}
-              className="inline-flex min-h-[44px] items-center text-xs font-semibold text-accent-text underline underline-offset-4 hover:text-ink"
-            >
-              Edit draft
-            </button>
+
+            {/* Draft attachments stored directly on the Gmail draft */}
+            {attachments.length > 0 && (
+              <ul className="space-y-1.5" aria-label="Attached files">
+                {attachments.map((att) => (
+                  <li
+                    key={att.filename}
+                    className="flex items-center justify-between gap-2 border border-rule bg-bg px-2.5 py-1.5 text-xs"
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5 text-ink">
+                      <IconFile className="h-3.5 w-3.5 shrink-0 text-accent-text" />
+                      <span className="truncate font-medium">{att.filename}</span>
+                      <span className="shrink-0 text-ink-faint">({formatFileSize(att.size)})</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAttachment(att.filename)}
+                      disabled={attachBusy}
+                      aria-label={`Remove ${att.filename}`}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center text-ink-faint hover:text-danger-ink disabled:opacity-50"
+                    >
+                      <IconX className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {attachError && (
+              <p
+                role="alert"
+                className="border border-danger-rule bg-danger-tint px-3 py-2 text-xs font-medium text-danger-ink"
+              >
+                {attachError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                onClick={openEdit}
+                className="inline-flex min-h-[44px] items-center text-xs font-semibold text-accent-text underline underline-offset-4 hover:text-ink"
+              >
+                Edit draft
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept={EMAIL_ACCEPT}
+                className="sr-only"
+                onChange={(e) => void handleAttachFile(e.target.files?.[0])}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={attachBusy}
+                className="inline-flex min-h-[44px] items-center gap-1.5 text-xs font-semibold text-ink-soft underline underline-offset-4 hover:text-ink disabled:opacity-50"
+              >
+                <IconPaperclip className="h-3.5 w-3.5" />
+                <span>{attachBusy ? "Updating…" : "Attach file"}</span>
+              </button>
+            </div>
           </>
         ) : (
           <div className="space-y-3 border border-rule-strong bg-bg p-3">
@@ -365,6 +481,7 @@ export function EmailSlip({ draft, api, onSettled }: EmailSlipProps) {
             <p className="text-[11px] text-ink-faint">
               Saves a new draft for review and rejects the old one. Nothing sends until you press
               Approve &amp; send.
+              {attachments.length > 0 && " Re-attach files on the new slip after saving."}
             </p>
 
             <div className="flex flex-wrap gap-2">

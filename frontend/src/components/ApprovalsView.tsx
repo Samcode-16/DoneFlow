@@ -1,9 +1,12 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import type { DoneFlowApi } from "../lib/api";
-import { formatDateTimeIST, humanStatus } from "../lib/format";
+import { formatDateTimeIST, formatFileSize, humanStatus } from "../lib/format";
 import type { CalendarRun, EmailDraft, PendingDelete } from "../lib/types";
 import { CalendarSlip, DeleteSlip, EmailSlip } from "./ApprovalSlips";
-import { IconMail, IconRefresh, IconX } from "./Icons";
+import { IconFile, IconMail, IconPaperclip, IconRefresh, IconX } from "./Icons";
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const EMAIL_ACCEPT = ".pdf,.png,.jpg,.jpeg,.txt,.csv,.docx";
 
 type Props = {
   api: DoneFlowApi;
@@ -35,6 +38,8 @@ export default function ApprovalsView({
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   const [translateToEnglish, setTranslateToEnglish] = useState(false);
+  const [draftFile, setDraftFile] = useState<File | null>(null);
+  const draftFileRef = useRef<HTMLInputElement | null>(null);
   const [draftBusy, setDraftBusy] = useState(false);
   const [draftNote, setDraftNote] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [recentSavedDraft, setRecentSavedDraft] = useState<EmailDraft | null>(null);
@@ -87,15 +92,29 @@ export default function ApprovalsView({
         body: cleanBody,
         translate_to_english: translateToEnglish,
       });
+      let attachWarning = "";
+      if (draftFile) {
+        try {
+          await api.addDraftAttachment(saved.id, draftFile);
+        } catch (attachErr) {
+          attachWarning = ` Draft saved, but attachment failed: ${(attachErr as Error).message}`;
+        }
+      }
       setRecentSavedDraft(saved);
       setRecipient("");
       setSubject("");
       setBody("");
       setTranslateToEnglish(false);
+      setDraftFile(null);
+      if (draftFileRef.current) draftFileRef.current.value = "";
       setShowCompose(false);
       setDraftNote({
-        kind: "ok",
-        text: "Draft saved (not sent). Review the final text below and press Approve & send when ready.",
+        kind: attachWarning ? "error" : "ok",
+        text: attachWarning
+          ? attachWarning.trim()
+          : draftFile
+            ? "Draft saved with attachment (not sent). Review below and press Approve & send when ready."
+            : "Draft saved (not sent). Review the final text below and press Approve & send when ready.",
       });
       onRefresh();
     } catch (err) {
@@ -241,6 +260,49 @@ export default function ApprovalsView({
             />
             <span>Translate to English</span>
           </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={draftFileRef}
+              type="file"
+              accept={EMAIL_ACCEPT}
+              className="sr-only"
+              onChange={(e) => {
+                const picked = e.target.files?.[0] ?? null;
+                if (picked && picked.size > MAX_ATTACHMENT_BYTES) {
+                  setDraftNote({ kind: "error", text: "Attachment is too large (max 10 MB)." });
+                  e.target.value = "";
+                  return;
+                }
+                setDraftFile(picked);
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => draftFileRef.current?.click()}
+              className="inline-flex min-h-[44px] items-center gap-1.5 border border-rule-strong bg-bg px-3 text-xs font-semibold text-ink hover:border-ink"
+            >
+              <IconPaperclip className="h-3.5 w-3.5" />
+              <span>{draftFile ? "Change file" : "Attach file"}</span>
+            </button>
+            {draftFile && (
+              <span className="inline-flex min-w-0 items-center gap-1.5 border border-rule bg-bg px-2.5 py-1.5 text-xs text-ink">
+                <IconFile className="h-3.5 w-3.5 shrink-0 text-accent-text" />
+                <span className="max-w-[12rem] truncate">{draftFile.name}</span>
+                <span className="shrink-0 text-ink-faint">({formatFileSize(draftFile.size)})</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDraftFile(null);
+                    if (draftFileRef.current) draftFileRef.current.value = "";
+                  }}
+                  aria-label="Remove selected attachment"
+                  className="ml-0.5 text-ink-faint hover:text-danger-ink"
+                >
+                  <IconX className="h-3.5 w-3.5" />
+                </button>
+              </span>
+            )}
+          </div>
           <button
             type="submit"
             disabled={draftBusy || !googleConnected}

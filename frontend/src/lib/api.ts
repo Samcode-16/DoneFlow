@@ -4,8 +4,10 @@ import type {
   CalendarEvent,
   CalendarRun,
   CalendarRunInput,
+  DraftAttachment,
   EmailDraft,
   HealthInfo,
+  ParsedDocument,
   Task,
   TaskPriority,
 } from "./types";
@@ -266,6 +268,56 @@ export const createApi = (token: string, onUnauthorized: () => void) => ({
       onUnauthorized
     ),
 
+  listDraftAttachments: (draftId: string) =>
+    request<DraftAttachment[]>(
+      `/api/email/drafts/${draftId}/attachments`,
+      token,
+      {},
+      "Could not load attachments",
+      onUnauthorized
+    ),
+
+  addDraftAttachment: (draftId: string, file: File) => {
+    const mime = (file.type || "application/octet-stream").split(";")[0].trim().toLowerCase();
+    return request<DraftAttachment[]>(
+      `/api/email/drafts/${draftId}/attachments?filename=${encodeURIComponent(file.name)}`,
+      token,
+      {
+        method: "POST",
+        body: file,
+        headers: { "Content-Type": mime },
+      },
+      "Could not attach file",
+      onUnauthorized
+    );
+  },
+
+  removeDraftAttachment: (draftId: string, filename: string) =>
+    request<DraftAttachment[]>(
+      `/api/email/drafts/${draftId}/attachments?filename=${encodeURIComponent(filename)}`,
+      token,
+      { method: "DELETE" },
+      "Could not remove attachment",
+      onUnauthorized
+    ),
+
+  parseDocument: (file: File, language: LanguagePreference = "auto") => {
+    const mime = (file.type || "application/octet-stream").split(";")[0].trim().toLowerCase();
+    const params = new URLSearchParams({ filename: file.name });
+    if (language && language !== "auto") params.set("language", language);
+    return request<ParsedDocument>(
+      `/api/documents/parse?${params.toString()}`,
+      token,
+      {
+        method: "POST",
+        body: file,
+        headers: { "Content-Type": mime },
+      },
+      "Could not read document",
+      onUnauthorized
+    );
+  },
+
   getActivity: () =>
     request<ActivityRun[]>(
       "/api/activity",
@@ -275,7 +327,11 @@ export const createApi = (token: string, onUnauthorized: () => void) => ({
       onUnauthorized
     ),
 
-  sendChat: (message: string, history: { role: "user" | "assistant"; content: string }[]) =>
+  sendChat: (
+    message: string,
+    history: { role: "user" | "assistant"; content: string }[],
+    document?: { filename: string; text: string } | null
+  ) =>
     request<{
       reply: string;
       tasks: Task[];
@@ -285,7 +341,14 @@ export const createApi = (token: string, onUnauthorized: () => void) => ({
     }>(
       "/api/chat",
       token,
-      { method: "POST", body: JSON.stringify({ message, history }) },
+      {
+        method: "POST",
+        body: JSON.stringify({
+          message,
+          history,
+          ...(document ? { document: { filename: document.filename, text: document.text } } : {}),
+        }),
+      },
       "Could not send message",
       onUnauthorized
     ),

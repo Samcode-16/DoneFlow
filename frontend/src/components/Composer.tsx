@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { DoneFlowApi } from "../lib/api";
 import type { LanguagePreference } from "../lib/languages";
-import { IconMic, IconSend, IconStop, IconVolume } from "./Icons";
+import type { ParsedDocument } from "../lib/types";
+import { IconFile, IconMic, IconPaperclip, IconSend, IconStop, IconVolume, IconX } from "./Icons";
+
+const MAX_DOC_BYTES = 10 * 1024 * 1024;
+const DOC_ACCEPT = ".pdf,.png,.jpg,.jpeg";
 
 type Props = {
   api: DoneFlowApi;
@@ -12,7 +16,7 @@ type Props = {
   speechLanguage: LanguagePreference;
   onToggleAutoSpeak: () => void;
   onStopSpeaking: () => void;
-  onSend: (text: string, fromVoice: boolean) => Promise<void>;
+  onSend: (text: string, fromVoice: boolean, document?: ParsedDocument | null) => Promise<void>;
   onError: (msg: string) => void;
 };
 
@@ -31,12 +35,16 @@ export default function Composer({
   const [text, setText] = useState("");
   const [micState, setMicState] = useState<"idle" | "recording" | "transcribing">("idle");
   const [seconds, setSeconds] = useState(0);
+  const [docState, setDocState] = useState<"idle" | "parsing">("idle");
+  const [docName, setDocName] = useState("");
+  const [attachedDoc, setAttachedDoc] = useState<ParsedDocument | null>(null);
 
   const recorderRef = useRef<MediaRecorder | null>(null);
   const timerRef = useRef<number | null>(null);
   const limitRef = useRef<number | null>(null);
   const voiceDraftRef = useRef(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     return () => {
@@ -46,15 +54,43 @@ export default function Composer({
     };
   }, []);
 
+  async function handlePickDoc(file: File | undefined) {
+    if (!file || docState === "parsing") return;
+    if (file.size > MAX_DOC_BYTES) {
+      onError("Document is too large (max 10 MB).");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+    setDocState("parsing");
+    setDocName(file.name);
+    setAttachedDoc(null);
+    try {
+      const parsed = await api.parseDocument(file, speechLanguage);
+      setAttachedDoc(parsed);
+      inputRef.current?.focus();
+    } catch (err) {
+      onError((err as Error).message || "Could not read document.");
+      setDocName("");
+    } finally {
+      setDocState("idle");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
   async function submit(e: FormEvent) {
     e.preventDefault();
     const cleaned = text.trim();
-    if (!cleaned || busy) return;
+    const doc = attachedDoc;
+    if ((!cleaned && !doc) || busy || docState === "parsing") return;
+    const message = cleaned || "Summarize this document and list any key tasks or dates.";
     const fromVoice = voiceDraftRef.current;
     voiceDraftRef.current = false;
     onStopSpeaking();
     setText("");
-    await onSend(cleaned, fromVoice);
+    // Single-use attachment: always clear after sending one message.
+    setAttachedDoc(null);
+    setDocName("");
+    await onSend(message, fromVoice, doc);
   }
 
   async function toggleMic() {
@@ -130,6 +166,7 @@ export default function Composer({
   }
 
   const micBusy = micState === "transcribing";
+  const docBusy = docState === "parsing";
 
   return (
     <div
@@ -137,6 +174,34 @@ export default function Composer({
       style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
     >
       <div className="mx-auto max-w-2xl md:max-w-3xl lg:max-w-none">
+        {(docBusy || attachedDoc) && (
+          <div className="flex items-center justify-between gap-2 border-b border-rule bg-surface-muted px-3 py-1.5 text-xs">
+            <span className="flex min-w-0 items-center gap-1.5 text-ink">
+              <IconFile className="h-3.5 w-3.5 shrink-0 text-accent-text" />
+              <span className="truncate font-medium">
+                {docBusy ? `Reading ${docName}…` : attachedDoc?.filename}
+              </span>
+              {!docBusy && attachedDoc && (
+                <span className="shrink-0 text-ink-faint">
+                  {attachedDoc.truncated ? "· Ready (first 8k chars)" : "· Ready (1 message)"}
+                </span>
+              )}
+            </span>
+            {!docBusy && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAttachedDoc(null);
+                  setDocName("");
+                }}
+                aria-label="Remove attached document"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center text-ink-faint hover:text-danger-ink"
+              >
+                <IconX className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
         <form onSubmit={submit} className="flex items-center gap-2 px-3 py-2.5">
           <button
             type="button"
@@ -174,6 +239,28 @@ export default function Composer({
             )}
           </button>
 
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={DOC_ACCEPT}
+            className="sr-only"
+            onChange={(e) => void handlePickDoc(e.target.files?.[0])}
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={docBusy || busy}
+            aria-label="Attach PDF or image for Document AI"
+            title="Attach PDF or image (max 10 MB)"
+            className={`inline-flex h-[48px] w-[44px] shrink-0 items-center justify-center border transition-colors disabled:opacity-45 ${
+              attachedDoc
+                ? "border-accent bg-accent-tint text-accent-text"
+                : "border-rule bg-surface text-ink-soft hover:border-ink hover:text-ink"
+            }`}
+          >
+            <IconPaperclip className="h-4 w-4" />
+          </button>
+
           <label htmlFor="desk-composer-input" className="sr-only">
             Tell DoneFlow what needs doing
           </label>
@@ -192,9 +279,13 @@ export default function Composer({
                 ? "Listening… tap stop when done"
                 : micState === "transcribing"
                   ? "Transcribing…"
-                  : isSpeaking
-                    ? "Speaking reply…"
-                    : "Speak or type…"
+                  : docBusy
+                    ? "Reading document…"
+                    : attachedDoc
+                      ? "Ask about this document…"
+                      : isSpeaking
+                        ? "Speaking reply…"
+                        : "Speak or type…"
             }
             className="min-h-[48px] min-w-0 flex-1 border border-rule-strong bg-surface px-3 text-[15px] text-ink placeholder:text-ink-faint"
           />
@@ -218,7 +309,7 @@ export default function Composer({
 
           <button
             type="submit"
-            disabled={busy || micBusy || !text.trim()}
+            disabled={busy || micBusy || docBusy || (!text.trim() && !attachedDoc)}
             aria-label={busy ? "Sending message" : "Send message"}
             className="inline-flex h-[48px] min-w-[48px] shrink-0 items-center justify-center border border-ink bg-ink px-3.5 text-sm font-semibold text-bg transition-opacity disabled:opacity-35"
           >
