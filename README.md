@@ -37,8 +37,7 @@ Getting started takes about a minute:
 ### 1. Sign in (or create an account)
 1. Open DoneFlow and click **Sign in** (or **Open your desk**).
 2. **Already have an account?** Enter your email and password, then click **Sign in to your desk**.
-3. **New here?** Click **New here? Create an account**, enter your email and a password (at least **8 characters**), and click **Create account**.
-   - If you are asked to verify your email, open the link sent to your inbox first, then sign in.
+3. **New here?** Click **New here? Create an account**, enter your email and a password (at least **8 characters**), and click **Create account** to go straight into your desk.
 
 ### 2. Connect your Gmail & Google Calendar
 1. Once you are inside your desk, click **Connect Google** on the banner at the top (you can also find it under the **Approvals** tab).
@@ -48,7 +47,7 @@ Getting started takes about a minute:
    - **Gmail** — so DoneFlow can save email drafts and send them only after you approve them.
 4. Stay in the same browser tab while signing in — Google will bring you straight back to DoneFlow, ready to use.
 
-> **Note:** Your Google connection is saved safely and encrypted, so you don't have to reconnect every time. If Google shows an *"app isn't verified"* warning while testing, make sure your Google email is added as a test user (or ask the project owner to add it), then continue.
+> **Note:** Your Google connection is saved safely and encrypted, so you don't have to reconnect every time. If Google shows an *"app isn't verified"* warning, click **Advanced → Go to DoneFlow (unsafe) → Continue** to proceed.
 
 ### 3. Start using your desk
 - **Type or speak in your language:** Use the chat box or mic button in any of **11 Indian languages**. Spoken words appear in the box first so you can check or edit them before pressing **Send**.
