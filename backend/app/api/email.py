@@ -55,11 +55,16 @@ async def get_draft(draft_id: UUID, user: User = Depends(current_user)):
 @router.post("/drafts")
 async def create(draft: Draft, user: User = Depends(current_user), google: str = Depends(google_token)):
     try:
-        body = await translate.to_english(draft.body) if draft.translate_to_english else draft.body
+        if draft.translate_to_english:
+            translated_subject = await translate.to_english(draft.subject)
+            subject = " ".join(translated_subject.split())[:200] or draft.subject
+            body = await translate.to_english(draft.body)
+        else:
+            subject, body = draft.subject, draft.body
     except sarvam.SarvamError as error:
         raise HTTPException(error.status, str(error))
     try:
-        gmail_id = await gmail.create_draft(google, draft.recipient, draft.subject, body)
+        gmail_id = await gmail.create_draft(google, draft.recipient, subject, body)
     except httpx.HTTPStatusError as error:
         status = 502 if error.response.status_code >= 500 else error.response.status_code
         raise HTTPException(status, "Gmail rejected the draft")
@@ -69,7 +74,7 @@ async def create(draft: Draft, user: User = Depends(current_user), google: str =
         "POST",
         "email_drafts",
         user.token,
-        json={"gmail_id": gmail_id, "recipient": draft.recipient, "subject": draft.subject, "body": body},
+        json={"gmail_id": gmail_id, "recipient": draft.recipient, "subject": subject, "body": body},
     )
     return rows[0]  # the user reviews this exact text before approving
 

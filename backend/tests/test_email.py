@@ -276,14 +276,21 @@ def test_create_translated_draft_saves_and_sends_english_to_gmail(client, monkey
     monkeypatch.setenv("SARVAM_API_KEY", "test-key")
     monkeypatch.setenv("MAX_LIVE_CALLS", "50")
     monkeypatch.setattr(sarvam, "live_calls", 0)
-    captured = {}
+    captured = {"translate_inputs": []}
+    responses = {
+        "ರಜೆ ಕೋರಿ ಮನವಿ": "Request for\nleave",
+        "Namaste, kal report bhej dijiye.": "Hello, please send the report tomorrow.",
+    }
 
     class FakeResponse:
+        def __init__(self, text):
+            self._text = text
+
         def raise_for_status(self):
             pass
 
         def json(self):
-            return {"translated_text": "Hello, please send the report tomorrow."}
+            return {"translated_text": self._text}
 
     class FakeAsyncClient:
         def __init__(self, **kwargs):
@@ -298,9 +305,11 @@ def test_create_translated_draft_saves_and_sends_english_to_gmail(client, monkey
         async def post(self, url, headers=None, json=None):
             captured["translate_url"] = url
             captured["translate_json"] = json
-            return FakeResponse()
+            captured["translate_inputs"].append(json["input"])
+            return FakeResponse(responses[json["input"]])
 
     async def fake_create(google_tok, recipient, subject, body):
+        captured["gmail_subject"] = subject
         captured["gmail_body"] = body
         return "gmail-tr-1"
 
@@ -316,7 +325,7 @@ def test_create_translated_draft_saves_and_sends_english_to_gmail(client, monkey
         "/api/email/drafts",
         json={
             "recipient": "teammate@example.com",
-            "subject": "Report",
+            "subject": "ರಜೆ ಕೋರಿ ಮನವಿ",
             "body": "Namaste, kal report bhej dijiye.",
             "translate_to_english": True,
         },
@@ -325,6 +334,43 @@ def test_create_translated_draft_saves_and_sends_english_to_gmail(client, monkey
     assert captured["translate_url"] == "https://api.sarvam.ai/translate"
     assert captured["translate_json"]["model"] == "mayura:v1"
     assert captured["translate_json"]["target_language_code"] == "en-IN"
+    assert captured["translate_inputs"] == ["ರಜೆ ಕೋರಿ ಮನವಿ", "Namaste, kal report bhej dijiye."]
+    assert captured["gmail_subject"] == "Request for leave"
+    assert captured["db_json"]["subject"] == "Request for leave"
     assert captured["gmail_body"] == "Hello, please send the report tomorrow."
     assert captured["db_json"]["body"] == "Hello, please send the report tomorrow."
-    assert sarvam.live_calls == 1
+    assert sarvam.live_calls == 2
+
+
+def test_create_draft_without_translation_leaves_subject_and_body_unchanged(client, monkeypatch):
+    called = []
+
+    async def fail_translate(text):
+        called.append(text)
+        return "should not happen"
+
+    async def fake_create(google_tok, recipient, subject, body):
+        assert subject == "ರಜೆ ಕೋರಿ ಮನವಿ"
+        assert body == "Original text"
+        return "gmail-raw-1"
+
+    async def fake_query(method, table, token, *, params=None, json=None):
+        return [{"id": DRAFT_ID, "status": "draft", **json}]
+
+    monkeypatch.setattr(email.translate, "to_english", fail_translate)
+    monkeypatch.setattr(email.gmail, "create_draft", fake_create)
+    monkeypatch.setattr(email.supabase, "query", fake_query)
+
+    r = client.post(
+        "/api/email/drafts",
+        json={
+            "recipient": "teammate@example.com",
+            "subject": "ರಜೆ ಕೋರಿ ಮನವಿ",
+            "body": "Original text",
+            "translate_to_english": False,
+        },
+    )
+    assert r.status_code == 200
+    assert called == []
+    assert r.json()["subject"] == "ರಜೆ ಕೋರಿ ಮನವಿ"
+    assert r.json()["body"] == "Original text"
