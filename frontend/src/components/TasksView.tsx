@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { DoneFlowApi } from "../lib/api";
-import { formatShortDate, todayIsoIST } from "../lib/format";
+import { formatShortDate, priorityLabel, prioritySquareClass, todayIsoIST } from "../lib/format";
 import type { Task, TaskPriority } from "../lib/types";
 import { IconCheck, IconEdit, IconPlus, IconTrash, IconX } from "./Icons";
 
@@ -239,6 +239,22 @@ export default function TasksView({ api, tasks, loading, error, onRefresh }: Pro
             </button>
           ))}
         </div>
+        {filter !== "completed" && openCount > 0 && (
+          <span aria-hidden="true" className="inline-flex items-center gap-2.5 px-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-faint">
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block h-2.5 w-2.5 border-2 border-prio-high bg-prio-high-tint" />
+              High
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block h-2.5 w-2.5 border-2 border-prio-med bg-prio-med-tint" />
+              Med
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="inline-block h-2.5 w-2.5 border-2 border-prio-low bg-prio-low-tint" />
+              Low
+            </span>
+          </span>
+        )}
       </div>
 
       {(error || note) && (
@@ -378,11 +394,16 @@ export default function TasksView({ api, tasks, loading, error, onRefresh }: Pro
                     type="button"
                     onClick={() => !done && complete(t)}
                     disabled={done || isBusy}
-                    aria-label={done ? `Completed: ${t.title}` : `Mark “${t.title}” done`}
-                    className={`mt-0.5 inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center border transition-colors disabled:opacity-50 ${
+                    title={done ? undefined : `${priorityLabel(t.priority)} — mark as done`}
+                    aria-label={
                       done
-                        ? "border-rule bg-stamp-bg text-stamp-ink"
-                        : "border-rule-strong bg-surface text-ink hover:border-accent hover:bg-accent-tint"
+                        ? `Completed: ${t.title}`
+                        : `Mark “${t.title}” (${priorityLabel(t.priority)}) done`
+                    }
+                    className={`mt-0.5 inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center transition-colors disabled:opacity-50 ${
+                      done
+                        ? "border border-rule bg-stamp-bg text-stamp-ink"
+                        : prioritySquareClass(t.priority)
                     }`}
                   >
                     {isBusy ? (

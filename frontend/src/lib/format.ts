@@ -1,4 +1,4 @@
-import type { ActivityRun } from "./types";
+import type { ActivityRun, TaskPriority } from "./types";
 export { detectLanguage } from "./languages";
 
 const IST = "Asia/Kolkata";
@@ -181,4 +181,21 @@ export function minutesLabel(minutes: number): string {
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return m ? `${h}h ${m}m` : `${h} hr`;
+}
+
+export function prioritySquareClass(priority?: TaskPriority): string {
+  switch (priority) {
+    case "high":
+      return "border-2 border-prio-high bg-prio-high-tint text-prio-high hover:bg-prio-high/20";
+    case "low":
+      return "border-2 border-prio-low bg-prio-low-tint text-prio-low hover:bg-prio-low/20";
+    default:
+      return "border-2 border-prio-med bg-prio-med-tint text-prio-med hover:bg-prio-med/20";
+  }
+}
+
+export function priorityLabel(priority?: TaskPriority): string {
+  if (priority === "high") return "High priority";
+  if (priority === "low") return "Low priority";
+  return "Medium priority";
 }

@@ -6,6 +6,8 @@ import {
   formatTimeIST,
   isSameDayIST,
   parseDateTimeIST,
+  priorityLabel,
+  prioritySquareClass,
   todayIsoIST,
 } from "../lib/format";
 import type {
@@ -211,10 +213,28 @@ export default function TodayView({
 
       {/* 1. Today's tasks (focused: overdue + due today) */}
       <section aria-label="Today's tasks" className="space-y-2">
-        <div className="flex items-center justify-between gap-2 border-b border-rule pb-1.5">
-          <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">
-            Today’s tasks
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rule pb-1.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-xs font-bold uppercase tracking-[0.14em] text-ink-soft">
+              Today’s tasks
+            </h2>
+            {visibleTasks.length > 0 && (
+              <span aria-hidden="true" className="inline-flex items-center gap-2.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-faint">
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-block h-2.5 w-2.5 border-2 border-prio-high bg-prio-high-tint" />
+                  High
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-block h-2.5 w-2.5 border-2 border-prio-med bg-prio-med-tint" />
+                  Med
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="inline-block h-2.5 w-2.5 border-2 border-prio-low bg-prio-low-tint" />
+                  Low
+                </span>
+              </span>
+            )}
+          </div>
           {(hiddenTasksCount > 0 || otherOpenCount > 0) && (
             <button
               type="button"
@@ -251,8 +271,9 @@ export default function TodayView({
                     type="button"
                     onClick={() => completeTask(t)}
                     disabled={isBusy}
-                    aria-label={`Mark “${t.title}” as done`}
-                    className="mt-0.5 inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center border border-rule-strong bg-surface text-ink transition-colors hover:border-accent hover:bg-accent-tint disabled:opacity-50"
+                    title={`${priorityLabel(t.priority)} — mark as done`}
+                    aria-label={`Mark “${t.title}” (${priorityLabel(t.priority)}) as done`}
+                    className={`mt-0.5 inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center transition-colors disabled:opacity-50 ${prioritySquareClass(t.priority)}`}
                   >
                     {isBusy ? (
                       <span className="text-[11px] font-bold">…</span>
