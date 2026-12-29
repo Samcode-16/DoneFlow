@@ -52,13 +52,51 @@ async def get_draft(draft_id: UUID, user: User = Depends(current_user)):
     return rows[0]
 
 
+async def translate_content(subject: str, body: str) -> tuple[str, str]:
+    translated_subject = await translate.to_english(subject)
+    clean_subject = " ".join(translated_subject.split())[:200] or subject
+    translated_body = await translate.to_english(body)
+    return clean_subject, translated_body
+
+
+async def translate_existing_draft(draft_id: UUID | str, user: User, google: str) -> dict:
+    rows = await supabase.query(
+        "GET",
+        "email_drafts",
+        user.token,
+        params={"id": f"eq.{draft_id}", "status": "eq.draft"},
+    )
+    if not rows:
+        raise HTTPException(404, "Pending draft not found")
+    d = rows[0]
+    try:
+        subject, body = await translate_content(d["subject"], d["body"])
+    except sarvam.SarvamError as error:
+        raise HTTPException(error.status, str(error))
+    try:
+        await gmail.update_draft(google, d["gmail_id"], d["recipient"], subject, body)
+    except httpx.HTTPStatusError as error:
+        status = 502 if error.response.status_code >= 500 else error.response.status_code
+        raise HTTPException(status, "Gmail rejected the updated draft")
+    except httpx.HTTPError:
+        raise HTTPException(503, "Gmail is temporarily unavailable")
+    updated = await supabase.query(
+        "PATCH",
+        "email_drafts",
+        user.token,
+        params={"id": f"eq.{draft_id}", "status": "eq.draft"},
+        json={"subject": subject, "body": body},
+    )
+    if not updated:
+        raise HTTPException(409, "Draft was already handled")
+    return updated[0]
+
+
 @router.post("/drafts")
 async def create(draft: Draft, user: User = Depends(current_user), google: str = Depends(google_token)):
     try:
         if draft.translate_to_english:
-            translated_subject = await translate.to_english(draft.subject)
-            subject = " ".join(translated_subject.split())[:200] or draft.subject
-            body = await translate.to_english(draft.body)
+            subject, body = await translate_content(draft.subject, draft.body)
         else:
             subject, body = draft.subject, draft.body
     except sarvam.SarvamError as error:

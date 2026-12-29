@@ -16,9 +16,46 @@ TOOLS = [
     tool("update_task", "Change an existing task. due_date is YYYY-MM-DD; priority is low, medium or high.",
          ["task_id"], ["task_id", "title", "due_date", "priority"]),
     tool("delete_task", "Ask to delete a task. The user confirms in the app.", ["task_id"], ["task_id"]),
-    tool("draft_email", "Save a Gmail draft, never send. Only if the user gave the recipient's address.",
-         ["recipient", "subject", "body"], ["recipient", "subject", "body"])]
+    {
+        "type": "function",
+        "function": {
+            "name": "draft_email",
+            "description": (
+                "Save a Gmail draft, never send. Only if the user gave the recipient's address. "
+                "Keep subject and body in the user's own language and script; set translate_to_english "
+                "to true ONLY if the user explicitly asks to translate the email to English."
+            ),
+            "parameters": {
+                "type": "object",
+                "required": ["recipient", "subject", "body"],
+                "properties": {
+                    "recipient": {"type": "string"},
+                    "subject": {"type": "string"},
+                    "body": {"type": "string"},
+                    "translate_to_english": {
+                        "type": "boolean",
+                        "description": "True only when the user explicitly asks to translate the email to English.",
+                    },
+                },
+            },
+        },
+    },
+    tool(
+        "translate_email_draft",
+        "Translate an existing pending Gmail draft (subject and body) to English. "
+        "Call only when the user asks to translate an email draft.",
+        ["draft_id"],
+        ["draft_id"],
+    ),
+]
 NAMES = {t["function"]["name"] for t in TOOLS}
+
+def _as_bool(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in {"true", "1", "yes"}
+    return False
 
 async def _log_action(user: User, tool_name: str, payload: dict, status: str, result: str) -> None:
     try:
@@ -32,10 +69,11 @@ async def _log_action(user: User, tool_name: str, payload: dict, status: str, re
         pass  # Do not fail an already-completed task action if audit logging hiccups
 
 
-async def execute(user: User, calls: list, pending: list) -> tuple[list[str], list[dict]]:
+async def execute(user: User, calls: list, pending: list, drafts: list | None = None) -> tuple[list[str], list[dict]]:
     """Returns reply lines and the deletions waiting for confirmation."""
     lines, deletes = [], []
     known = {t["id"]: t["title"] for t in pending}
+    known_drafts = {d["id"]: d for d in (drafts or [])}
     done = set()
     for call in calls[:5]:
         name, raw = call["function"]["name"], call["function"].get("arguments", "")
@@ -45,9 +83,27 @@ async def execute(user: User, calls: list, pending: list) -> tuple[list[str], li
         try:
             args = json.loads(raw)
             if name == "draft_email":
+                if "translate_to_english" in args:
+                    args["translate_to_english"] = _as_bool(args["translate_to_english"])
                 draft = email.Draft(**args)
-                await email.create(draft, user, await get_access_token(user.id))
-                lines.append(f"Gmail draft saved for {draft.recipient}: “{draft.subject}”. It has not been sent.")
+                saved = await email.create(draft, user, await get_access_token(user.id))
+                lines.append(f"Gmail draft saved for {saved['recipient']}: “{saved['subject']}”. It has not been sent.")
+                continue
+            if name == "translate_email_draft":
+                draft_id = args["draft_id"]
+                if draft_id not in known_drafts:
+                    raise KeyError(draft_id)
+                updated = await email.translate_existing_draft(draft_id, user, await get_access_token(user.id))
+                await _log_action(
+                    user,
+                    name,
+                    {"draft_id": draft_id, "to": updated["recipient"], "subject": updated["subject"]},
+                    "completed",
+                    f"Translated draft: {updated['subject']}",
+                )
+                lines.append(
+                    f"Gmail draft translated to English for {updated['recipient']}: “{updated['subject']}”. It has not been sent."
+                )
                 continue
             task_id = args.pop("task_id")
             title = known[task_id]  # only the user's own unfinished tasks

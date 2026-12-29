@@ -374,3 +374,66 @@ def test_create_draft_without_translation_leaves_subject_and_body_unchanged(clie
     assert called == []
     assert r.json()["subject"] == "ರಜೆ ಕೋರಿ ಮನವಿ"
     assert r.json()["body"] == "Original text"
+
+
+def test_translate_existing_draft_updates_gmail_and_db(monkeypatch):
+    calls = []
+
+    async def fake_translate(text):
+        return "Leave\nrequest" if text == "ರಜೆ ಮನವಿ" else "Please grant me leave."
+
+    async def fake_update(google_tok, gmail_id, recipient, subject, body):
+        calls.append(("gmail_update", google_tok, gmail_id, recipient, subject, body))
+        return gmail_id
+
+    async def fake_query(method, table, token, *, params=None, json=None):
+        calls.append(("db", method, table, params, json))
+        if method == "GET":
+            return [{
+                "id": DRAFT_ID,
+                "gmail_id": "g-1",
+                "recipient": "prof@example.com",
+                "subject": "ರಜೆ ಮನವಿ",
+                "body": "ನನಗೆ ರಜೆ ನೀಡಿ.",
+                "status": "draft",
+            }]
+        return [{
+            "id": DRAFT_ID,
+            "gmail_id": "g-1",
+            "recipient": "prof@example.com",
+            "status": "draft",
+            **json,
+        }]
+
+    monkeypatch.setattr(email.translate, "to_english", fake_translate)
+    monkeypatch.setattr(email.gmail, "update_draft", fake_update)
+    monkeypatch.setattr(email.supabase, "query", fake_query)
+
+    updated = asyncio.run(email.translate_existing_draft(DRAFT_ID, User("u", "t"), "google-tok"))
+    assert updated["subject"] == "Leave request"
+    assert updated["body"] == "Please grant me leave."
+    assert ("gmail_update", "google-tok", "g-1", "prof@example.com", "Leave request", "Please grant me leave.") in calls
+    assert (
+        "db",
+        "PATCH",
+        "email_drafts",
+        {"id": f"eq.{DRAFT_ID}", "status": "eq.draft"},
+        {"subject": "Leave request", "body": "Please grant me leave."},
+    ) in calls
+
+
+def test_gmail_update_draft_uses_put(monkeypatch):
+    captured = {}
+
+    async def fake_request(method, url, access_token, payload):
+        captured.update(method=method, url=url, token=access_token, payload=payload)
+        return {"id": "g-99"}
+
+    monkeypatch.setattr(gmail, "send_request", fake_request)
+    draft_id = asyncio.run(gmail.update_draft("tok", "g-99", "a@example.com", "Hello", "World"))
+    assert draft_id == "g-99"
+    assert captured["method"] == "PUT"
+    assert captured["url"] == f"{gmail.DRAFTS}/g-99"
+    assert captured["payload"]["id"] == "g-99"
+    raw = base64.urlsafe_b64decode(captured["payload"]["message"]["raw"]).decode()
+    assert "Subject: Hello" in raw and "World" in raw

@@ -61,7 +61,8 @@ async def chat(body: ChatIn, user: User = Depends(limited_user)):
         pending = [t for t in rows if t.get("status") != "completed"]
         meetings = [{"event_id": m["google_id"], "title": m["title"], "starts_at": m["starts_at"]}
                     for m in await calendar.upcoming(user)]
-        result = await agent.run(body.message, [t.model_dump() for t in body.history], pending, meetings)
+        drafts = [d for d in await email.list_drafts(user) if d.get("status") == "draft"]
+        result = await agent.run(body.message, [t.model_dump() for t in body.history], pending, meetings, drafts)
     except sarvam.SarvamError as e:
         raise HTTPException(e.status, str(e))
     # Do not save a task that is already unfinished with the same title and date.
@@ -81,7 +82,7 @@ async def chat(body: ChatIn, user: User = Depends(limited_user)):
         result["reply"] = head + "\n".join(lines_saved)
         result["tasks"] = fresh
     notes = await calendar.check(user, result["events"], meetings)
-    lines, result["deletes"] = await actions.execute(user, result.pop("actions"), pending)
+    lines, result["deletes"] = await actions.execute(user, result.pop("actions"), pending, drafts)
     result["reply"] = "\n".join(filter(None, [result["reply"], *notes, *lines]))
     result["reply"] = localize(result["reply"], body.message)
     return result
