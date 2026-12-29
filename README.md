@@ -321,3 +321,10 @@ cd frontend && npm run build
 cd backend && pytest
 ```
 
+---
+
+## Authors
+
+- [Samudyatha K Bhat](https://github.com/Samcode-16)
+- [Deeksha R](https://github.com/DeekshaR06)
+
