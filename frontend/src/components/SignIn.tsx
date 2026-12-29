@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { signInWithPassword, signUpWithPassword } from "../lib/api";
 import { IconArrowLeft, IconMoon, IconSun } from "./Icons";
+import { BrandMark } from "./LandingIllustrations";
 import type { ThemeMode } from "../lib/types";
 
 type Props = {
@@ -49,7 +50,10 @@ export default function SignIn({ theme, onToggleTheme, onSignedIn, onBackToWelco
               <span>Welcome</span>
             </button>
           )}
-          <span className="text-lg font-bold tracking-tight text-ink">DoneFlow</span>
+          <div className="flex items-center gap-2">
+            <BrandMark className="h-7 w-7 shrink-0" />
+            <span className="text-lg font-bold tracking-tight text-ink">DoneFlow</span>
+          </div>
         </div>
         <button
           type="button"

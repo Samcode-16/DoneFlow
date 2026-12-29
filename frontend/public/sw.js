@@ -1,9 +1,10 @@
 // Minimal PWA service worker: caches static shell icons/manifest only.
 // Never caches /api requests, auth requests, or any non-GET request.
-const CACHE_NAME = "doneflow-static-v1";
+const CACHE_NAME = "doneflow-static-v2";
 const STATIC_ASSETS = [
   "/manifest.json",
-  "/icon.svg",
+  "/logo-mark.png",
+  "/favicon-32.png",
   "/icon-192.png",
   "/icon-512.png",
   "/icon-maskable-512.png",

@@ -5,32 +5,13 @@
 
 export function BrandMark({ className = "h-7 w-7" }: { className?: string }) {
   return (
-    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-      <rect width="64" height="64" rx="10" fill="var(--ink)" />
-      <rect x="14" y="10" width="36" height="44" rx="3" fill="var(--bg)" />
-      <line
-        x1="14"
-        y1="20"
-        x2="50"
-        y2="20"
-        stroke="var(--rule-strong)"
-        strokeWidth="1.5"
-        strokeDasharray="3 2.5"
-      />
-      <circle cx="14" cy="20" r="2.2" fill="var(--ink)" />
-      <circle cx="50" cy="20" r="2.2" fill="var(--ink)" />
-      <rect x="20" y="25" width="16" height="2.6" fill="var(--ink)" />
-      <rect x="20" y="30" width="24" height="2" fill="var(--rule-strong)" />
-      <rect x="20" y="34" width="18" height="2" fill="var(--rule-strong)" />
-      <rect x="19" y="40" width="26" height="9" rx="1" fill="var(--accent-fill)" />
-      <polyline
-        points="27,44.5 30.5,47.2 37.5,41.8"
-        fill="none"
-        stroke="var(--accent-on)"
-        strokeWidth="2.6"
-        strokeLinecap="square"
-      />
-    </svg>
+    <img
+      src="/logo-mark.png"
+      alt=""
+      aria-hidden="true"
+      draggable={false}
+      className={`select-none rounded-[22%] object-contain dark:ring-1 dark:ring-rule-strong ${className}`}
+    />
   );
 }
 

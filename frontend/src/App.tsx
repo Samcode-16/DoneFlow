@@ -4,6 +4,7 @@ import ApprovalsView from "./components/ApprovalsView";
 import Composer from "./components/Composer";
 import ConversationThread from "./components/ConversationThread";
 import { IconMoon, IconSun } from "./components/Icons";
+import { BrandMark } from "./components/LandingIllustrations";
 import LandingPage from "./components/LandingPage";
 import LanguagePicker from "./components/LanguagePicker";
 import SignIn from "./components/SignIn";
@@ -415,26 +416,29 @@ export default function App() {
       >
         <div className="mx-auto max-w-2xl px-4 md:max-w-3xl lg:flex lg:max-w-6xl lg:items-center lg:justify-between lg:gap-6 lg:px-6">
           <div className="flex items-center justify-between gap-3 py-3 lg:shrink-0 lg:py-2.5">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-bold uppercase tracking-[0.16em] text-accent-text">
-                  DoneFlow
-                </span>
-                {health && !health.live && (
-                  <span className="border border-rule-strong px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-ink-faint">
-                    Mock
+            <div className="flex min-w-0 items-center gap-2.5">
+              <BrandMark className="h-8 w-8 shrink-0" />
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold uppercase tracking-[0.16em] text-accent-text">
+                    DoneFlow
                   </span>
-                )}
+                  {health && !health.live && (
+                    <span className="border border-rule-strong px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-ink-faint">
+                      Mock
+                    </span>
+                  )}
+                </div>
+                <h1 className="truncate text-lg font-bold leading-tight tracking-tight text-ink">
+                  {tab === "today"
+                    ? `${weekday}, ${dayMonth}`
+                    : tab === "tasks"
+                      ? "Tasks"
+                      : tab === "approvals"
+                        ? "Approvals"
+                        : "Activity"}
+                </h1>
               </div>
-              <h1 className="truncate text-lg font-bold leading-tight tracking-tight text-ink">
-                {tab === "today"
-                  ? `${weekday}, ${dayMonth}`
-                  : tab === "tasks"
-                    ? "Tasks"
-                    : tab === "approvals"
-                      ? "Approvals"
-                      : "Activity"}
-              </h1>
             </div>
 
             <div className="flex shrink-0 items-center gap-1 lg:hidden">
