@@ -1,6 +1,28 @@
-# DoneFlow — Today's Desk
+<div align="center">
+  <img src="frontend/public/logo-mark.png" alt="DoneFlow logo" width="96" height="96" />
 
-**A multilingual, approval-first AI assistant for everyday tasks, meetings, and emails.**
+  <h1>DoneFlow · Today's Desk</h1>
+
+  <p><strong>A multilingual, approval-first AI assistant for everyday tasks, meetings, and emails.</strong></p>
+
+  <p>
+    <img src="https://img.shields.io/badge/React_19-61DAFB?style=for-the-badge&logo=react&logoColor=1D1A15" alt="React 19" />
+    <img src="https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white" alt="TypeScript" />
+    <img src="https://img.shields.io/badge/Vite-646CFF?style=for-the-badge&logo=vite&logoColor=white" alt="Vite" />
+    <img src="https://img.shields.io/badge/Tailwind_CSS_v4-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS v4" />
+    <img src="https://img.shields.io/badge/PWA-5A0FC8?style=for-the-badge&logo=pwa&logoColor=white" alt="PWA" />
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white" alt="FastAPI" />
+    <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python" />
+    <img src="https://img.shields.io/badge/Sarvam_AI-E09124?style=for-the-badge&logoColor=1D1A15" alt="Sarvam AI" />
+    <img src="https://img.shields.io/badge/Supabase-3FCF8E?style=for-the-badge&logo=supabase&logoColor=1D1A15" alt="Supabase" />
+    <img src="https://img.shields.io/badge/Google_Calendar-4285F4?style=for-the-badge&logo=googlecalendar&logoColor=white" alt="Google Calendar" />
+    <img src="https://img.shields.io/badge/Gmail_API-EA4335?style=for-the-badge&logo=gmail&logoColor=white" alt="Gmail API" />
+    <img src="https://img.shields.io/badge/Vercel-1D1A15?style=for-the-badge&logo=vercel&logoColor=white" alt="Vercel" />
+    <img src="https://img.shields.io/badge/Render-46E3B7?style=for-the-badge&logo=render&logoColor=1D1A15" alt="Render" />
+  </p>
+</div>
 
 Built for professionals, students, and anyone managing daily work across Indian languages — powered by **Sarvam AI**, **FastAPI**, **Supabase**, **Google Workspace APIs**, and a mobile-first **React 19 + TypeScript + Tailwind v4 PWA**.
 
