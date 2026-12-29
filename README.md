@@ -245,7 +245,16 @@ flowchart TD
 - **Priority color coding**: open task checkboxes use high-contrast **Red (High)**, **Yellow (Med)**, and **Green (Low)** `3px` borders and tinted fills with a compact **High · Med · Low** legend in both light and dark modes.
 - **Activity**: newest-first ledger of `action_runs` from `GET /api/activity` with tool name, status badge, summary, IST timestamp, and **Refresh** feedback.
 
-### 7. 11 Indian languages & PWA
+### 7. File Attachments (Chat & Email Drafts)
+
+| Where | Supported Types | Max Size | How It Works |
+| --- | --- | --- | --- |
+| **Chat composer** (paperclip icon) | **PDF**, **PNG**, **JPG / JPEG** | **10 MB** per file | Parsed asynchronously via **Sarvam Document AI** (`POST /api/documents/parse` → polls `/job/{id}/status` checking `status` for `completed` / `partially_completed` vs `failed` / `rejected` → fetches Markdown up to 8,000 chars). **Single-use only**: cleared automatically after you send that one message. |
+| **Email drafts** (**New draft** / pending slip) | **PDF**, **PNG**, **JPG / JPEG**, **TXT**, **CSV**, **DOCX** | **10 MB total** per draft | Stored directly inside the **Gmail draft** via the Gmail Drafts API (no extra database bucket needed). Users can attach or remove files before sending; attachments are automatically preserved when translating via chat and when pressing **Approve & send**. |
+
+> **Deployment note:** Both frontend and backend allow up to **10 MB**. In production, if requests route through **Vercel's `/api/*` rewrite proxy**, keep uploads under **~4 MB** to stay within Vercel's request body limit.
+
+### 8. 11 Indian languages & PWA
 - Supports **English (`en-IN`)**, **Hindi (`hi-IN`)**, **Marathi (`mr-IN`)**, **Bengali (`bn-IN`)**, **Tamil (`ta-IN`)**, **Telugu (`te-IN`)**, **Kannada (`kn-IN`)**, **Malayalam (`ml-IN`)**, **Gujarati (`gu-IN`)**, **Punjabi (`pa-IN`)**, and **Odia (`od-IN`)** with auto-detection, Noto Sans script fonts, and a header language picker override.
 - Installable mobile-first PWA with `manifest.json`, `192×192` and `512×512` (including maskable) icons, light/dark `theme-color` meta tags, and a minimal service worker that caches static icons/manifest only and **never caches `/api/` responses**.
 - Designed warm-paper light and dark modes with accessible `44px` touch targets and zero gradients, glows, or emoji icons.
