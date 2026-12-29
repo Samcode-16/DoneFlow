@@ -52,9 +52,10 @@ Getting started takes about a minute:
 ### 3. Start using your desk
 - **Type or speak in your language:** Use the chat box or mic button in any of **11 Indian languages**. Spoken words appear in the box first so you can check or edit them before pressing **Send**.
 - **Hear your day:** Tap **Brief me** on the **Today** tab for a short spoken summary of your meetings and tasks.
-- **Draft & translate emails:** Go to **Approvals → New draft**, write your message (tick **Translate to English** if needed), and click **Save draft**. Nothing is sent yet.
+- **Draft, attach & translate emails:** Go to **Approvals → New draft** (or click **Edit draft** / **Attach file** on a pending slip). You can attach files up to **10 MB** total, and DoneFlow only translates the email **subject and body** to English when you tick **Translate to English** or ask to translate it in chat.
+- **Chat with PDFs & images:** Tap the paperclip icon beside the mic to attach a PDF, PNG, or JPG (up to **10 MB**). **Sarvam Document AI** reads it for that one message so you can summarize it or extract tasks and meetings — it clears automatically afterward.
 - **Approve before anything happens:** Every meeting invite, email draft, and chat-requested task deletion waits on a tear-off slip. **Swipe right** (or tap **Approve**) to confirm, or **swipe left** (or tap **Reject**) to cancel.
-- **Track everything:** Add, edit, or finish tasks in **Tasks**, and check a full history of what DoneFlow did in **Activity**.
+- **Track everything:** Add, edit, or finish tasks in **Tasks** (with **Red / Yellow / Green** squares for **High / Med / Low** priority), and check a full history of what DoneFlow did in **Activity**.
 
 ---
 
@@ -222,9 +223,10 @@ flowchart TD
 - Builds a concise IST (`Asia/Kolkata`) summary purely in code (no LLM call): **today's meetings**, then **overdue tasks**, then **due-today tasks**.
 - Always stays **under 500 characters** for `/api/speech`, states how many items are left when truncated, handles an empty day gracefully, and supports **Stop / Listen** replay with cached audio.
 
-### 3. Voice & text composer (review before sending)
+### 3. Voice, text & document composer (review before sending)
 - Records up to 29 seconds via `MediaRecorder` and transcribes through `POST /api/voice`.
 - **Voice never auto-sends**: tapping **Stop** places the transcript into the text input so you can check, edit, and press **Send** yourself.
+- **Single-use document attachments**: tap the paperclip button to upload a PDF, PNG, or JPG (up to **10 MB**) parsed via **Sarvam Document AI** (`POST /api/documents/parse`). The extracted text is sent strictly as data for that one message and automatically cleared afterward.
 - Live **Chat** conversation stays visible on the main screen (no hidden history drawer), displays `You` and `DoneFlow` turns side by side, and optionally reads voice-prompted replies back aloud via `POST /api/speech`.
 
 ### 4. Tear-off approval slips
@@ -232,13 +234,15 @@ flowchart TD
 - Supports horizontal **swipe right to approve / left to reject** alongside visible `44px` buttons and keyboard focus states.
 - Stamps **Done** only after the server confirms success. Uncertain email sends display a clear warning to check Gmail's **Sent** folder before retrying.
 
-### 5. Email draft composer with translation preview
-- Fields for **recipient**, **subject**, **body** (max 1000 characters with live counter), and a **Translate to English** toggle (`translate_to_english`).
-- Calls `POST /api/email/drafts` to **save a Gmail draft only** — never sends automatically.
-- Immediately shows the exact returned final (or translated) text on an approval slip so you verify what will be sent before pressing **Approve & send**.
+### 5. Email draft composer with attachments & on-demand translation
+- Fields for **recipient**, **subject**, **body** (max 1000 characters with live counter), an optional **Translate to English** toggle (`translate_to_english`), and **Attach file** (PDF, PNG, JPG, TXT, CSV, DOCX — up to **10 MB total** per draft, stored directly inside the Gmail draft).
+- Calls `POST /api/email/drafts` to **save a Gmail draft only** — never sends automatically and never translates unless explicitly requested.
+- Translates **both subject and body** when you check **Translate to English** in **New draft** / **Edit draft**, or when you ask in chat to translate a pending draft (updating the existing slip and Gmail draft in place while keeping attachments intact).
+- Preserves attached files when you press **Approve & send** and shows the exact final text on the slip before sending.
 
 ### 6. Tasks & Activity
 - **Tasks**: always-ready quick add (optional due date and priority), **Open / Done / All** filters, complete, inline edit, and two-step delete confirmation (`DELETE /api/tasks/{id}?confirm=true`).
+- **Priority color coding**: open task checkboxes use high-contrast **Red (High)**, **Yellow (Med)**, and **Green (Low)** `3px` borders and tinted fills with a compact **High · Med · Low** legend in both light and dark modes.
 - **Activity**: newest-first ledger of `action_runs` from `GET /api/activity` with tool name, status badge, summary, IST timestamp, and **Refresh** feedback.
 
 ### 7. 11 Indian languages & PWA
@@ -254,7 +258,8 @@ flowchart TD
 | --- | --- | --- |
 | **Sarvam 105B** | Reasoning, task extraction, and tool calling | `POST /api/chat` |
 | **Saaras** | Multilingual speech-to-text transcription | `POST /api/voice` |
-| **Mayura / Sarvam Translate** | Translating email drafts to English before user review | `POST /api/email/drafts` |
+| **Sarvam Document AI** | Parsing uploaded PDFs and images (English + 22 Indian languages) for single-use chat context | `POST /api/documents/parse` |
+| **Mayura / Sarvam Translate** | On-demand translation of email subjects & bodies to English before review | `POST /api/email/drafts` |
 | **Sarvam's latest TTS model** | Text-to-speech playback (configured via private env vars) | `POST /api/speech` |
 
 ---
@@ -272,8 +277,9 @@ flowchart TD
 
 | Method | Route | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/health` | Server health, mock/live indicator, TTS availability flag |
-| `POST` | `/api/chat` | Multilingual reasoning & tool proposals |
+| `GET` | `/api/health` | Server health, mock/live indicator, TTS & Document AI flags |
+| `POST` | `/api/chat` | Multilingual reasoning, tool proposals & optional single-use document context |
+| `POST` | `/api/documents/parse` | Parse PDF/PNG/JPG with Sarvam Document AI (max 10 MB) |
 | `POST` | `/api/voice` | Audio upload transcription |
 | `POST` | `/api/speech` | Text-to-speech WAV generation (max 500 chars) |
 | `GET` / `POST` | `/api/tasks` | List or create tasks |
@@ -285,8 +291,9 @@ flowchart TD
 | `GET` | `/api/calendar/upcoming` | Upcoming DoneFlow calendar events |
 | `GET` | `/api/calendar/pending` | Pending/failed calendar approval runs |
 | `POST` | `/api/calendar/{id}/approve` · `/reject` | Approve or reject a calendar event |
-| `GET` / `POST` | `/api/email/drafts` | List or save Gmail drafts (optional English translation) |
-| `POST` | `/api/email/drafts/{id}/approve-and-send` · `/reject` | Send approved draft or reject it |
+| `GET` / `POST` | `/api/email/drafts` | List or save Gmail drafts (optional on-demand English translation) |
+| `GET` / `POST` / `DELETE` | `/api/email/drafts/{id}/attachments` | List, attach, or remove Gmail draft attachments (max 10 MB total) |
+| `POST` | `/api/email/drafts/{id}/approve-and-send` · `/reject` | Send approved draft (preserving attachments) or reject it |
 | `GET` | `/api/activity` | Latest 50 action runs (newest first) |
 
 ---
