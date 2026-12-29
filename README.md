@@ -30,6 +30,35 @@ Built for professionals, students, and anyone managing daily work across Indian 
 
 ---
 
+## Quick Start: How to Sign In & Connect Gmail and Calendar
+
+Getting started takes about a minute:
+
+### 1. Sign in (or create an account)
+1. Open DoneFlow and click **Sign in** (or **Open your desk**).
+2. **Already have an account?** Enter your email and password, then click **Sign in to your desk**.
+3. **New here?** Click **New here? Create an account**, enter your email and a password (at least **8 characters**), and click **Create account**.
+   - If you are asked to verify your email, open the link sent to your inbox first, then sign in.
+
+### 2. Connect your Gmail & Google Calendar
+1. Once you are inside your desk, click **Connect Google** on the banner at the top (you can also find it under the **Approvals** tab).
+2. Choose your Google account.
+3. Click **Allow** when Google asks for permission to access:
+   - **Google Calendar** — so DoneFlow can check for overlapping meetings and add or update events after you approve them.
+   - **Gmail** — so DoneFlow can save email drafts and send them only after you approve them.
+4. Stay in the same browser tab while signing in — Google will bring you straight back to DoneFlow, ready to use.
+
+> **Note:** Your Google connection is saved safely and encrypted, so you don't have to reconnect every time. If Google shows an *"app isn't verified"* warning while testing, make sure your Google email is added as a test user (or ask the project owner to add it), then continue.
+
+### 3. Start using your desk
+- **Type or speak in your language:** Use the chat box or mic button in any of **11 Indian languages**. Spoken words appear in the box first so you can check or edit them before pressing **Send**.
+- **Hear your day:** Tap **Brief me** on the **Today** tab for a short spoken summary of your meetings and tasks.
+- **Draft & translate emails:** Go to **Approvals → New draft**, write your message (tick **Translate to English** if needed), and click **Save draft**. Nothing is sent yet.
+- **Approve before anything happens:** Every meeting invite, email draft, and chat-requested task deletion waits on a tear-off slip. **Swipe right** (or tap **Approve**) to confirm, or **swipe left** (or tap **Reject**) to cancel.
+- **Track everything:** Add, edit, or finish tasks in **Tasks**, and check a full history of what DoneFlow did in **Activity**.
+
+---
+
 ## Why DoneFlow?
 
 Most productivity assistants either force you into rigid English forms or act autonomously in ways you cannot trust. DoneFlow combines:
