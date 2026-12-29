@@ -527,6 +527,25 @@ export default function App() {
         </div>
       </header>
 
+      {!googleConnected && (
+        <div className="flex flex-wrap items-center justify-center gap-3 border-b border-rule bg-surface px-4 py-2 text-sm text-ink">
+          <span>Connect Google to use Calendar and Gmail.</span>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                window.location.href = (await api.connectGoogle()).url;
+              } catch (err) {
+                window.alert((err as Error).message);
+              }
+            }}
+            className="min-h-[44px] bg-accent-fill px-4 font-bold text-accent-on"
+          >
+            Connect Google
+          </button>
+        </div>
+      )}
+
       {/* Auto-adaptive workspace: single column on mobile/tablet, two-column desk on laptop */}
       <div className="mx-auto flex max-w-2xl flex-col md:max-w-3xl md:px-6 lg:grid lg:max-w-6xl lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:gap-8 lg:pt-6">
         {/* Main desk column */}

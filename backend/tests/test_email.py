@@ -186,7 +186,11 @@ def test_translate_mock_uses_sarvam_enabled(monkeypatch):
 
 
 def test_missing_google_auth_returns_503(monkeypatch):
+<<<<<<< HEAD
     monkeypatch.setitem(sys.modules, "app.integrations.google_auth", None)
+=======
+    monkeypatch.delenv("SUPABASE_SECRET_KEY", raising=False)
+>>>>>>> origin/main
     app.dependency_overrides[current_user] = lambda: User("u", "t")
     try:
         r = TestClient(app).post(f"/api/email/drafts/{DRAFT_ID}/approve-and-send")

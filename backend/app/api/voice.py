@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from app.services.quota import limited_user
 from app.api.auth import User, current_user
 from app.integrations import sarvam
 from app.services.localize import SUPPORTED_LANGUAGES
@@ -11,7 +12,7 @@ ALLOWED_LANGUAGES = frozenset(SUPPORTED_LANGUAGES)
 async def voice(
     request: Request,
     language: str | None = Query(None, max_length=16),
-    user: User = Depends(current_user),
+    user: User = Depends(limited_user),
 ):
     mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if mime not in {"audio/webm", "audio/ogg", "audio/mp4", "audio/wav"}:

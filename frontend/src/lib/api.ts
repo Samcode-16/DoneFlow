@@ -76,6 +76,18 @@ async function request<T>(
   return data as T;
 }
 
+export async function signUpWithPassword(email: string, password: string): Promise<string> {
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
+    method: "POST",
+    headers: { apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new ApiError(data.msg ?? "Could not create the account.", response.status);
+  if (!data.access_token) throw new ApiError("Check your email to confirm, then sign in.", 0);
+  return data.access_token;
+}
+
 export async function signInWithPassword(email: string, password: string): Promise<string> {
   if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
     throw new ApiError("Sign-in is not configured. Check SUPABASE_URL and SUPABASE_ANON_KEY.", 0);

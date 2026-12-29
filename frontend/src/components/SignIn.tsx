@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { signInWithPassword } from "../lib/api";
+import { signInWithPassword, signUpWithPassword } from "../lib/api";
 import { IconArrowLeft, IconMoon, IconSun } from "./Icons";
 import type { ThemeMode } from "../lib/types";
 
@@ -15,6 +15,7 @@ export default function SignIn({ theme, onToggleTheme, onSignedIn, onBackToWelco
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [creating, setCreating] = useState(false);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -22,7 +23,8 @@ export default function SignIn({ theme, onToggleTheme, onSignedIn, onBackToWelco
     setBusy(true);
     setError("");
     try {
-      const token = await signInWithPassword(email.trim(), password);
+      const submit = creating ? signUpWithPassword : signInWithPassword;
+      const token = await submit(email.trim(), password);
       setPassword("");
       onSignedIn(token);
     } catch (err) {
@@ -100,7 +102,8 @@ export default function SignIn({ theme, onToggleTheme, onSignedIn, onBackToWelco
               id="signin-password"
               type="password"
               required
-              autoComplete="current-password"
+              autoComplete={creating ? "new-password" : "current-password"}
+              minLength={creating ? 8 : undefined}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Enter password"
@@ -122,7 +125,14 @@ export default function SignIn({ theme, onToggleTheme, onSignedIn, onBackToWelco
             disabled={busy}
             className="min-h-[48px] w-full bg-accent-fill px-4 text-sm font-bold text-accent-on transition-colors hover:bg-accent-fill-hover disabled:opacity-50"
           >
-            {busy ? "Signing in…" : "Sign in to your desk"}
+            {busy ? "Please wait…" : creating ? "Create account" : "Sign in to your desk"}
+          </button>
+          <button
+            type="button"
+            onClick={() => { setCreating(!creating); setError(""); }}
+            className="min-h-[44px] w-full text-sm font-semibold text-ink underline"
+          >
+            {creating ? "I already have an account" : "New here? Create an account"}
           </button>
         </form>
       </section>

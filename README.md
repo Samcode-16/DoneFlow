@@ -53,7 +53,7 @@ flowchart TD
   subgraph group_integrations["Integrations & State"]
     node_sarvam["Sarvam Client<br/>[sarvam.py · 105B + Saaras]"]
     node_translate["Translation<br/>[translate.py · Mayura]"]
-    node_tts["Text-to-Speech<br/>[tts.py · Bulbul]"]
+    node_tts["Text-to-Speech<br/>[tts.py]"]
     node_google_auth["Google OAuth<br/>[google_auth.py · Fernet]"]
     node_gmail_int["Gmail Client<br/>[gmail.py]"]
     node_supabase_db["Supabase Client<br/>[supabase.py · RLS]"]
@@ -205,7 +205,7 @@ flowchart TD
 | **Sarvam 105B** | Reasoning, task extraction, and tool calling | `POST /api/chat` |
 | **Saaras** | Multilingual speech-to-text transcription | `POST /api/voice` |
 | **Mayura / Sarvam Translate** | Translating email drafts to English before user review | `POST /api/email/drafts` |
-| **Bulbul** | Text-to-speech playback (configured via private env vars) | `POST /api/speech` |
+| **Sarvam's latest TTS model** | Text-to-speech playback (configured via private env vars) | `POST /api/speech` |
 
 ---
 
