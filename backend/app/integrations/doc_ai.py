@@ -103,10 +103,10 @@ async def parse_document(
             while True:
                 status_res = await client.get(f"{BASE_URL}/job/{job_id}/status", headers=headers)
                 status_res.raise_for_status()
-                state = str(status_res.json().get("job_state", "")).strip().lower()
-                if state in {"completed", "done", "succeeded"}:
+                state = str(status_res.json().get("status", "")).strip().lower()
+                if state in {"completed", "partially_completed"}:
                     break
-                if state in {"failed", "cancelled", "canceled", "error"}:
+                if state in {"failed", "rejected"}:
                     raise sarvam.SarvamError("Document AI could not read this file")
                 if time.monotonic() >= deadline:
                     raise sarvam.SarvamError(

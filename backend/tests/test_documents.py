@@ -67,7 +67,7 @@ def test_doc_ai_submit_poll_and_results_json(monkeypatch):
     monkeypatch.setattr(sarvam, "live_calls", 0)
     monkeypatch.setattr(doc_ai, "POLL_INTERVAL_SECONDS", 0)
     calls = []
-    states = iter(["Running", "Completed"])
+    states = iter(["Running", "completed"])
 
     class FakeResponse:
         def __init__(self, json_data=None, text="", content=b"", content_type="application/json"):
@@ -100,7 +100,7 @@ def test_doc_ai_submit_poll_and_results_json(monkeypatch):
         async def get(self, url, headers=None, params=None):
             calls.append(("GET", url, params))
             if url.endswith("/status"):
-                return FakeResponse(json_data={"job_state": next(states)})
+                return FakeResponse(json_data={"status": next(states)})
             return FakeResponse(json_data={"markdown": "Exam on 2027-01-10: DBMS"})
 
     monkeypatch.setattr(doc_ai.httpx, "AsyncClient", FakeAsyncClient)
